@@ -1,0 +1,692 @@
+// The GrandJob Sanidrain manual. Shown in Help (offline) and built into the manual PDF.
+//
+// Markup, one block per paragraph (blank line between):
+//   ## Heading          - bullet           1. numbered step
+//   > note              **bold**           [[chapter-id|link text]]
+
+export const MANUAL_UPDATED = '2026-11-30';
+
+export const GROUPS = [
+  { id: 'use', name: 'Using the app' },
+  { id: 'admin', name: 'Setting up and running it' },
+  { id: 'it', name: 'For your IT admin' },
+];
+
+export const CHAPTERS = [
+  {
+    id: 'start',
+    group: 'use',
+    title: 'Getting started',
+    summary: 'What GrandJob Sanidrain does, where your data is kept, and setting up Sanidrain on a device.',
+    body: `
+GrandJob Sanidrain is the GrandJob Sanidrain app set up for Sanidrain's drain cleaning and pest control work. Every job starts with a **site survey**. Then the job itself records the work carried out, the materials used, before and after photos, and the customer's and engineer's signatures.
+
+Sanidrain works for its own customers and as a contractor for other companies. Each survey and job is for one **client company**, and its PDFs come out in that company's layout, with its logo. See [[clients|Client companies]].
+
+## Where your data is kept
+
+Everything is stored **on the device**: no account, no server and no monthly bill. The app works with no signal. Your data only leaves the device when you email a survey or report, make a backup, or share stock through a folder you choose.
+
+> Because the data is on the device, set up backups on day one. See [[backup|Backups and restore]].
+
+## Setting up Sanidrain
+
+The first time you open the app, tap **Set up Sanidrain on this device**. There are five steps:
+
+1. **Company:** Sanidrain's details are filled in from sanidrain.ie. Check them, add the VAT number and VAT rate, and the logo. The trades are fixed: drainage and pest control.
+2. **Client companies:** Owl Pest Control, Rentokil and Clear Pest Control are already there with their logos and report layouts. Remove any you don't need, or add others.
+3. **Engineers:** add everyone who will use the app. Each engineer's name prints on the surveys and reports they sign.
+4. **Admin PIN:** choose a 6-digit PIN. It protects company settings, client companies, the stock list, backups and deleting signed jobs.
+5. **Terms and conditions:** the template is based on the terms on sanidrain.ie. Check it before use. Customers accept these before they sign.
+
+Tap **Finish setup** and you're ready to start site surveys.
+
+## Setting up a second device
+
+Don't set up every phone from scratch. On the first device, make a backup (**Settings → Backup and restore → Share a backup file**). On the new device, tap **Restore from a backup**, enter the backup password and choose **Company setup only**. The new device gets the company details, client companies with their logos and layouts, terms, email settings, engineers, PIN and stock list, but none of the surveys or jobs.
+
+Then, in **Settings**, pick the engineer who uses that device.
+
+## Next steps
+
+- [[surveys|Site surveys]]
+- [[jobs|Doing a job]]
+- [[clients|Client companies]]
+- [[email|Sending reports by email]]
+- [[backup|Backups and restore]]
+`,
+  },
+  {
+    id: 'surveys',
+    group: 'use',
+    title: 'Site surveys',
+    summary: 'The survey inspection report: customer, site drawing on a Google Maps screenshot, defect summary, findings, recommendations, photos and estimate.',
+    body: `
+Every job starts with a site survey. It makes a **survey inspection report** in the layout of the client company: the same sections, in the same order, as the reports they already get.
+
+## Start a site survey
+
+On the list, tap **Start a site survey** and choose the client company. Fill in:
+
+- The client's **job reference** (for example their R… or CP… number). Some clients need it on every survey. For Sanidrain's own customers it can be left empty, and the survey reference (such as **SS-261130-K7QP**) is used.
+- The client's contact, if the client wants one on the cover (Rentokil does).
+- The customer's name, address, phone and email.
+
+Everything saves as you type.
+
+## Site drawing: Google Maps and drawing on it
+
+1. Tap **Open in Google Maps**. The Maps app opens at the customer's address. Tap the layers button and choose **Satellite**.
+2. Zoom in on the property and take a screenshot (on most phones: power and volume down together).
+3. Come back to the app and tap **Add the screenshot**. Your newest screenshots are at the top of the gallery.
+4. **Crop:** drag over the part to keep (leave out the search box and buttons), then tap **Apply crop**.
+5. **Lines:** choose **Storm**, **Foul**, **Combined** or **Unknown**, and drag along each drain in the direction of flow. Each line gets an arrow at the end. Start a line at the end of another to carry it on.
+6. **Labels:** choose **Label** and tap each manhole, gully or junction. Tap a ready-made code such as **FMH1** or **SG1** (the number goes up by itself), or type your own. Drag a label to move it; tap it to change or delete it.
+7. **Undo** takes back the last thing you drew. Tap **Done**.
+
+To change it later, tap **Edit drawing**. On a Windows PC or tablet, take a screenshot with Windows key + Shift + S, then tap **Paste the screenshot** (or press Ctrl+V).
+
+> The drawing goes on its own page with the note "This sketch is not to scale and does not represent the exact routing of the drainage system."
+
+## Defect summary
+
+One row for each location, with how many of each item it needs: Ratstops, patches, bungs, jet wash, gully grids, rubber adaptors, covers, proofing and so on. The columns are the client's own. Labels from the site drawing appear as buttons, so **+ FMH1** adds a row for FMH1.
+
+## Works carried out on day of survey
+
+Add anything done on the day. Leave it empty and the report says N/a.
+
+## Defect photos
+
+Take or pick a photo of each defect. Tap **Draw on it** to add red arrows and circles. Photos are numbered in the order the findings mention them, so **Picture 1** is the first one a finding points to.
+
+## Key findings and key recommendations
+
+- **Survey carried out:** tick CCTV drain survey, smoke test, dye test or visual inspection. The first finding is written for you, for example "Survey – CCTV drain survey and smoke test were carried out, to identify rodent entry/exit points."
+- For each finding or recommendation, enter the location (FMH1, SG, Other…), tap a ready-made phrase or type your own, and tap the photos it refers to. The report adds "(Pictures 2-3)" by itself.
+
+## Estimate
+
+For clients set up with an estimate (Clear Pest Control, and Sanidrain's own customers), add a line for each item: product, description, VAT rate, quantity and rate. Products from the stock list fill in their price. The estimate page shows the totals, a VAT summary, the expiry date and the client's payment details.
+
+## Sign-off
+
+Tap **Finish survey**, then sign as the operator. If the client wants it, the site contact signs first, or you tap **Site contact not available to sign**.
+
+The survey is then locked and its PDF can be emailed to the addresses saved for that client (see [[clients|Client companies]]). Then tap **Start the job now**, or start it later from the **Surveys** tab.
+
+> To change a signed survey before its job starts, open it and tap **Reopen the survey to change it** (admin PIN). The signature is removed and it has to be signed again.
+`,
+  },
+  {
+    id: 'jobs',
+    group: 'use',
+    title: 'Doing a job',
+    summary: 'Starting a job from its survey, the client sections, photos, materials, two signatures and the report.',
+    body: `
+## Start the job
+
+Jobs start from a finished site survey: tap **Start the job** on the survey. The customer, site and client details come across, along with the recommended works and the likely cause. The job is in the **Jobs** tab until it's signed.
+
+Fill in the job title, the work carried out, and the sections the client uses for job reports. The standard ones are:
+
+- **Drainage works:** method, cause found, outcome, flow test, CCTV after works and waste removed.
+- **Pest control:** treatment, each bait station or trap, each RatStop or rat flap fitted, products used and the safety advice given.
+- **Follow-up:** further works and the next visit.
+
+Everything saves as you type, so you can leave and come back.
+
+## Photos
+
+Add **before** and **after** photos with **Take photo** or **From gallery**. Each photo is stamped with the date and the job reference. If you try to get sign-off with no after photos, the app asks if you're sure.
+
+## Materials
+
+- **Add from stock list:** search your stock list and pick items. In "Warehouse and vans" mode, the list shows how many are in your van.
+- **Other item:** type in anything that isn't on the list.
+- Mark each line **chargeable** or **non-chargeable**. If the client's reports show prices, there are two tables with totals and VAT. If not, the report lists the materials without prices.
+
+## Sign-off
+
+Tap **Get sign-off** and hand the device to the customer:
+
+1. The customer checks the summary, reads and accepts the terms, confirms they're happy with the work, prints their name and signs.
+2. The engineer then prints their name and signs.
+
+Once both have signed, the job is locked. Stock used on the job comes off the stock figures at this point. See [[vans|Warehouse and vans]].
+
+## The report
+
+After signing you can:
+
+- **Email the report.** The client's addresses are filled in (see [[email|Sending reports by email]]).
+- **Share PDF** to WhatsApp, Drive or any other app.
+- **Save PDF to…** a folder of your choice.
+
+The PDF is in the client's layout: their logo and details, their title for the report, their reference, the site survey it followed, the work carried out, the client's sections, materials, every photo, the terms and both signatures.
+
+> Deleting a signed job needs the admin PIN.
+`,
+  },
+  {
+    id: 'clients',
+    group: 'admin',
+    title: 'Client companies',
+    summary: 'Each company Sanidrain works for: logo, report layout, sections, extra fields, email addresses and terms.',
+    body: `
+**Settings → Client companies** (admin PIN) lists the companies Sanidrain works for. **Sanidrain (own customers)** is always first: its reports use Sanidrain's own details and logo, in the modern layout.
+
+## Ready-made: Owl, Rentokil and Clear
+
+Owl Pest Control, Rentokil and Clear Pest Control are set up when the app is first set up, with their logos and the layout of their sample reports:
+
+- **Owl Pest Control** and **Rentokil:** the classic layout, plain pages with the logo on the cover. Rentokil calls the one-way valve a **Rat flap** and has a **Rentokil Contact** on the cover.
+- **Clear Pest Control:** the modern layout, with the logo and the site on every page, the company details at the bottom, and an estimate page. Add Clear's bank details in its settings: they print at the bottom of the estimate.
+
+None of the client reports mention Sanidrain, as with the reports the clients already send.
+
+## Adding a client company
+
+Tap **Add a client company**, choose one of the ready-made layouts or **Another company**, then check:
+
+- **Company:** name, logo, address, phone, email, website and VAT number.
+- **Report look:** the colour for headings, what the client calls a survey and a job report, and whether material prices show on job reports. Tick **Show "Works carried out by Sanidrain"** only if the client wants Sanidrain named.
+- **The client's reference:** what they call their job number, and whether every survey and job must have one.
+- **Emailing reports:** the addresses surveys and reports go to, anyone to copy in, and whether the customer gets a copy too.
+- **Survey inspection report:** classic or modern layout; Ratstop or Rat flap; whether the definitions pages are included; the cover page labels (for example "Contact name" instead of "Customer name"), the client contact and engineer lines; which defect summary columns appear and what they're called; the estimate page, how long estimates are valid, and the payment details; and whether the site contact signs too.
+- **Extra fields on the cover:** the client's own fields, such as a store number. Each can be text, a number, a date, yes/no or a list of choices, and can be required before signing.
+- **Job report sections:** untick what the client doesn't use, and add the client's own fields.
+- **Terms and conditions:** Sanidrain's terms, the client's own, or none.
+
+## Changes and old reports
+
+Changes apply to new surveys and jobs. Signed ones keep the layout and details they were signed with.
+
+To stop offering a company, open it and untick **Offer this company when starting a site survey**. A company with no surveys or jobs can be deleted.
+
+> Client companies and their logos are part of the company setup, so they copy to other engineers' devices with **Company setup only** restores.
+`,
+  },
+  {
+    id: 'expenses',
+    group: 'use',
+    title: 'Expenses and receipts',
+    summary: 'Adding receipts, reference numbers and sending an expense report to management.',
+    body: `
+Tap **Expenses** on the jobs list.
+
+## Add a receipt
+
+Tap **Add receipt**, take a photo of the receipt, then fill in the date, supplier, category, total, VAT, how it was paid and, if you want, the job it was for.
+
+Each receipt gets a reference number, such as **EXP-SM-26-0001** (engineer's initials, year, number). The reference is printed on the receipt photo, so you can write it on the paper receipt too.
+
+## Send an expense report
+
+1. The first time, enter the **management emails** that expense reports go to.
+2. Tap **Send report**. GrandJob Sanidrain builds a PDF with a reference such as **EXR-SM-26-001**. It lists every receipt by its reference, shows the totals and VAT, says how much the company owes you for things you paid for yourself, and includes every receipt photo.
+3. The report is emailed to the management addresses.
+
+Receipts in a sent report are locked so they can't be changed afterwards. **Send again** re-sends an earlier report.
+`,
+  },
+  {
+    id: 'vans',
+    group: 'use',
+    title: 'Warehouse and vans',
+    summary: 'Stock in each van, requesting stock from HQ, approving requests and moving stock.',
+    body: `
+GrandJob Sanidrain can keep stock in two ways. HQ chooses in **Settings → Materials and stock → Stock locations and sync**:
+
+- **One stock for the company:** jobs take items off one total.
+- **Warehouse and vans:** stock is counted in the warehouse and in each engineer's van. Jobs take items out of the van of the engineer who signed the job.
+
+## For engineers
+
+Open **Settings → My van stock** to see what's in your van and the requests you've made.
+
+To get more stock, tap **Request stock**, choose the items and quantities, add a note if you want, and tap **Send request**. You can cancel a request until HQ deals with it.
+
+When you add materials to a job, the stock list shows how many of each item are in your van.
+
+## For HQ
+
+Requests appear in **Materials and stock → Van requests**. For each one you can:
+
+- **Approve and move to van:** the items move from the warehouse to the engineer's van. You can send fewer than were asked for.
+- **Reject:** give a reason, which the engineer sees.
+
+To change stock without a request, open an item in **Materials and stock**:
+
+- **Delivery or count:** add a delivery, or set the figure after counting, for any location.
+- **Move stock:** move items between the warehouse and any van, or between vans.
+
+Each item shows how many are in each location and the total.
+
+> A van can show a minus figure if a job used more than the van had. Count the van and use **Delivery or count** to put it right.
+
+For HQ and engineers to see the same figures, the devices need to share stock. See [[sync|Sharing stock between devices]].
+`,
+  },
+  {
+    id: 'email',
+    group: 'admin',
+    title: 'Sending reports by email',
+    summary: 'Sending directly with SMTP (Gmail, Outlook, Microsoft 365) or through the email app.',
+    body: `
+GrandJob Sanidrain can send reports in two ways. Set it up in **Settings → Email** (admin PIN).
+
+- **Directly (SMTP):** GrandJob Sanidrain sends the email itself, from your company address, with the PDF attached. It can copy the office in on every report automatically.
+- **Through the email app:** with no SMTP set up, GrandJob Sanidrain opens the device's email app with the message, recipients and PDF filled in, and you tap send.
+
+Pick your provider, enter the details and tap **Send a test email**.
+
+## Gmail and Google Workspace
+
+You need an **app password**, not your normal password:
+
+1. Turn on 2-Step Verification for the account.
+2. Go to Google Account → Security → 2-Step Verification → **App passwords**, and create one called GrandJob Sanidrain.
+3. Enter that 16-letter password in GrandJob Sanidrain.
+
+## Outlook.com and Microsoft 365
+
+Choose **Outlook / Microsoft 365**, then **Sign in with Microsoft** (recommended):
+
+1. Tap **Sign in with Microsoft** and sign in to the mailbox reports should come from, in the browser that opens.
+2. Back in GrandJob Sanidrain, check the **From email** and tap **Send a test email**.
+
+No password is kept in GrandJob Sanidrain: Microsoft gives the device a sign-in that GrandJob Sanidrain renews by itself. Each device signs in on its own (sign-ins aren't copied in backups).
+
+- The mailbox still needs **Authenticated SMTP** switched on. In Microsoft 365, an admin does this in the Microsoft 365 admin centre → Users → the user → Mail → Manage email apps.
+- If sign-in says you need admin approval, see [[it-microsoft|Microsoft 365 (OneDrive and SharePoint)]].
+- **Mailbox password** still works for now, but Microsoft is switching password sign-in for SMTP off by default from the end of December 2026. If test emails fail with "Basic authentication is not supported", switch to **Sign in with Microsoft**.
+
+## Your own domain
+
+Use the SMTP server, port, user name and password from your email host. Port 465 uses SSL; port 587 uses STARTTLS.
+
+> A mailbox password is stored on the device so reports can be sent automatically. Anyone with the device and the admin PIN can see it. With **Sign in with Microsoft** there is no password to see.
+`,
+  },
+  {
+    id: 'materials',
+    group: 'admin',
+    title: 'Materials and the stock list',
+    summary: 'The stock list, ready-made items, units, custom fields, deliveries and low-stock warnings.',
+    body: `
+Open **Settings → Materials and stock** (admin PIN).
+
+## Adding items
+
+- **Add ready-made items:** choose from more than 300 common items for your trades. Tick the ones you use and tap **Add items**.
+- **Add material:** add your own item with a name, code, unit, price before VAT, stock level, a low-stock warning level, and whether it's chargeable by default.
+- Names and units are searchable drop-downs: start typing and pick a match, or keep typing your own.
+
+Only items for the trades in your company details appear when engineers add materials to a job.
+
+## Stock levels
+
+- Stock goes down automatically when a job is signed.
+- **Delivery or count** adds a delivery or corrects the figure after a count.
+- Items at or below their low-stock level are flagged, and Settings shows how many are low.
+- Each item keeps a history of every change, with who made it and why.
+
+## Custom fields
+
+**Custom fields** lets you add your own fields to every item: text, number, yes/no or a choice list. For each field you choose whether it prints on reports.
+
+## Warehouse and vans
+
+To count stock per van, see [[vans|Warehouse and vans]]. To keep the same stock list and figures on every device, see [[sync|Sharing stock between devices]].
+`,
+  },
+  {
+    id: 'sync',
+    group: 'admin',
+    title: 'Sharing stock between devices',
+    summary: 'How stock sync works, setting it up for HQ and engineers, and fixing problems.',
+    body: `
+Stock sync keeps the stock list, stock figures and van requests the same on every phone, tablet and PC in the company. It works through **one shared folder** in Microsoft 365 (OneDrive or SharePoint), Google Drive or Dropbox. Each company picks one.
+
+## How it works
+
+Each device keeps **its own file** in the shared folder. The file holds only the changes that device made, such as "2 rat flaps used on job SD-41" or "delivery of 50 into the warehouse".
+
+- A device only ever writes to its own file, so devices never overwrite each other.
+- Every device reads everyone else's file and adds the changes up, so everyone ends up with the same figures.
+- Devices without signal carry on working. Their changes are shared next time they're online, and nothing is lost.
+
+## What is shared and what isn't
+
+**Shared:** the stock list (new items, price and detail changes), every stock change (jobs, deliveries, counts, moves), and van requests with their approvals and rejections.
+
+**Not shared:** jobs, photos, reports, expenses and company settings. Those stay on each device and in its backups.
+
+## When it syncs
+
+When GrandJob Sanidrain opens, a few seconds after any stock change, every 5 minutes while it's open, and when you tap **Sync now**. The materials list shows when this device last synced.
+
+## Setting it up
+
+**HQ, once:**
+
+1. Create one folder, for example **GrandJob Stock**, in OneDrive or SharePoint, Google Drive or Dropbox.
+2. Share it with **edit** access with every engineer's account.
+3. In GrandJob Sanidrain, go to **Materials and stock → Stock locations and sync**, choose how stock is kept, choose the provider, **sign in** and paste the folder's link (Dropbox: the folder's path, such as /GrandJob Stock). Tap **Connect folder**.
+4. Make a backup to give to the engineers.
+
+**Each engineer's device:**
+
+1. **Restore from a backup → Company setup only**, then pick the engineer in Settings.
+2. Open **Stock locations and sync**, sign in with the engineer's own account and tap **Connect folder**.
+3. Check the device name (for example "Ciara's phone"), so HQ can tell devices apart.
+
+**Windows PCs:** choose **A synced folder on this PC** and pick the same folder inside OneDrive, Google Drive or Dropbox for desktop. No sign-in is needed.
+
+> Google Drive is in **beta**: until Google approves GrandJob Sanidrain, only the first 100 people to sign in with Google can use it, and Google shows an "unverified app" warning first. Microsoft 365 and Dropbox have no such limit.
+
+## New, replaced and lost devices
+
+- **New device:** set it up as above. It reads the whole history from the folder.
+- **Replaced or lost phone:** set up the new phone the same way. The old phone's changes stay in the folder and still count.
+- **Stopping a device:** **Stop syncing on this device**. Its earlier changes still count on the other devices.
+
+> Don't delete files from the shared folder. It doesn't undo anything: other devices keep a copy of every change and put it back.
+
+## When the numbers look wrong
+
+1. Tap **Sync now** on both devices and check that each shows a recent **Last sync**.
+2. Check both devices are connected to the same folder and that the engineer's account can open it.
+3. If stock really is wrong, count it and use **Delivery or count**. Don't try to edit the sync files.
+
+Common problems:
+
+- **"Sign in again to keep stock syncing":** sign in again in **Stock locations and sync**. Sign-ins can expire, for example after a password change.
+- **The folder can't be read or saved to:** it was moved, renamed or unshared. Share it again, or paste the new link and tap **Connect folder**.
+- **"That link is to a file":** copy the link to the folder itself, not to a file inside it.
+- **"Made by a newer GrandJob Sanidrain":** another device has a newer version. Update this device.
+- **Sign-in says you need admin approval, or access is blocked:** the company's IT admin has to allow GrandJob Sanidrain once. See [[it-microsoft|Microsoft 365]], [[it-google|Google Drive]] or [[it-dropbox|Dropbox]].
+`,
+  },
+  {
+    id: 'backup',
+    group: 'admin',
+    title: 'Backups and restore',
+    summary: 'Encrypted backups, Google Drive, automatic backups and restoring onto another device.',
+    body: `
+Open **Settings → Backup and restore** (admin PIN).
+
+## Backup password
+
+Backups are encrypted (AES-256) with a backup password. Without it a backup can't be opened, by anyone, including us. Write it down somewhere safe.
+
+## Where backups go
+
+- **Copies on the device:** the last few backups are kept on the device. **Save a dated copy to…** puts one anywhere you like.
+- **Google Drive:** tap **Choose Google Drive location**. In the picker, open the menu, tap **Drive**, pick a folder and save. From then on GrandJob Sanidrain updates that file with every backup, and Drive keeps earlier versions of it.
+- **Share a backup file:** send a backup to another device or person.
+
+## Automatic backups
+
+Choose daily or weekly, with or without photos. Automatic backups run when GrandJob Sanidrain is opened and one is due, and after each signed job. (Android doesn't let apps like this run while they're closed.)
+
+## Restoring
+
+Tap **Restore from a backup file** here, or **Restore from a backup** on the welcome screen of a new device. Choose the file, enter the backup password, then choose:
+
+- **Everything:** jobs, photos, expenses, settings and stock. Use this for a new or replacement device.
+- **Company setup only:** company details, logo, terms, email settings, engineers, PIN and the stock list. Use this to set up another engineer's device.
+
+> Restoring everything replaces what's on the device. Back it up first if it holds anything you need.
+`,
+  },
+  {
+    id: 'pin',
+    group: 'admin',
+    title: 'Admin PIN and engineers',
+    summary: 'What the PIN protects, changing it, and managing engineers.',
+    body: `
+## The admin PIN
+
+The 6-digit PIN protects company details and logo, terms, email settings, materials and stock, engineers, backup and restore, stock sync, and deleting signed jobs.
+
+- Once unlocked, admin settings stay open for 5 minutes. **Lock admin settings now** locks them straight away.
+- **Change admin PIN** asks for the current PIN first.
+- Five wrong tries locks the PIN pad for a minute.
+
+> Keep a note of the PIN somewhere safe in the office. It can't be reset. See [[trouble|Problems and questions]] if it's forgotten.
+
+## Engineers
+
+**Settings → Engineers** lists everyone who uses GrandJob Sanidrain. On each device, **Engineer using this device** chooses who new jobs, expenses and van requests belong to.
+`,
+  },
+  {
+    id: 'windows',
+    group: 'admin',
+    title: 'Tablets and Windows PCs',
+    summary: 'The tablet layout and the Windows 11 version.',
+    body: `
+## Tablets
+
+Turned sideways (or on any screen 900 pixels wide or more), GrandJob Sanidrain shows the list on the left and the chosen job or receipt on the right. Forms use two columns and the signature pad is bigger.
+
+## Windows 11
+
+Install with **GrandJob-Sanidrain-Setup.exe**. Until the installer is signed, Windows shows "Windows protected your PC": click **More info → Run anyway**. New versions install over the old one and keep your data.
+
+- **Email:** sends directly with SMTP. Without SMTP it opens your email program, and you attach the saved PDF from the folder that opens next to it.
+- **Backups:** choose a Google Drive for desktop folder (for example G:\\My Drive\\GrandJob Sanidrain) as well as copies on the PC.
+- **Stock sync:** choose **A synced folder on this PC** and pick the shared folder in OneDrive, Google Drive or Dropbox for desktop.
+- **Photos:** from the built-in camera or from image files.
+`,
+  },
+  {
+    id: 'it-microsoft',
+    group: 'it',
+    title: 'Microsoft 365 (OneDrive and SharePoint)',
+    summary: 'Approving GrandJob Sanidrain in Microsoft Entra ID and sharing the stock folder.',
+    body: `
+GrandJob Sanidrain uses Microsoft 365 for two things, each with its own sign-in: **stock sync** (small files in one shared folder) and, if chosen, **sending reports by email** from a mailbox. It never reads email, calendars or other files.
+
+## What GrandJob Sanidrain asks for
+
+Delegated permissions, used on behalf of the signed-in person only:
+
+- **Files.ReadWrite.All** (stock sync): read and write files the person can open, so it can use a folder someone else shared with them or a SharePoint library.
+- **User.Read** (stock sync): the person's name and email address, to show who's signed in.
+- **SMTP.Send** (email): send email as the signed-in mailbox through smtp.office365.com. It can't read the mailbox.
+- **openid, email:** the mailbox address, to send from it.
+- **offline_access:** stay signed in, so sync and email work without signing in every hour.
+
+For email, the mailbox also needs **Authenticated SMTP** allowed (Microsoft 365 admin centre → Users → the user → Mail → Manage email apps). This is needed even with token sign-in.
+
+## Allowing GrandJob Sanidrain in your organisation
+
+If your tenant lets users consent to apps, people just sign in and accept. If it doesn't, they see "Need admin approval". To allow GrandJob Sanidrain for everyone:
+
+1. Have one person try to sign in, so GrandJob Sanidrain appears in your tenant.
+2. In the Microsoft Entra admin centre, go to **Enterprise applications → GrandJob Sanidrain → Permissions** and click **Grant admin consent**.
+
+You can limit who can use it with **Users and groups** on the same app ("Assignment required").
+
+## The shared folder
+
+- **OneDrive:** create the folder, share it with each engineer with **Can edit**, and copy the link.
+- **SharePoint:** use a folder in a document library the engineers can edit, and copy its link.
+
+Each person signs in with their own work account. Engineers' accounts must be in your organisation, or guests with access to the folder.
+
+## Windows PCs
+
+On PCs, GrandJob Sanidrain can use the folder through the OneDrive sync app instead (for SharePoint: **Sync** or **Add shortcut to My files** first), with no sign-in.
+
+## Removing access
+
+Sign out in GrandJob Sanidrain, or remove the app in **Enterprise applications** (all users) or at myapps.microsoft.com (one user).
+`,
+  },
+  {
+    id: 'it-google',
+    group: 'it',
+    title: 'Google Drive and Google Workspace',
+    summary: 'The beta limit, allowing GrandJob Sanidrain in Workspace, and sharing the stock folder.',
+    body: `
+GrandJob Sanidrain uses Google Drive only for stock sync: to read and write small files in one shared folder.
+
+> Google Drive sync is in **beta**. GrandJob Sanidrain asks for full Drive access so it can use a folder shared by someone else, and Google hasn't yet completed its review of that. Until it does, people see an "unverified app" screen first (tap **Advanced → Go to GrandJob Sanidrain**), and only the first 100 people to sign in with Google can use it. Microsoft 365 and Dropbox don't have this limit.
+
+## What GrandJob Sanidrain asks for
+
+- **See, edit, create and delete your Google Drive files:** used only for the stock folder you connect.
+
+## Google Workspace
+
+If your admin limits third-party apps, people see a message that access is blocked. In the Google Admin console, go to **Security → Access and data control → API controls → Manage third-party app access**, find GrandJob Sanidrain, and set it to **Trusted** or **Limited**. Then people in your domain can sign in.
+
+## The shared folder
+
+- **My Drive:** create the folder, share it with each engineer as **Editor**, and copy its link.
+- **Shared drive:** create the folder in a shared drive where the engineers are Content managers or Contributors, and copy its link.
+
+## Windows PCs
+
+On PCs, GrandJob Sanidrain can use the folder through Google Drive for desktop instead (choose **A synced folder on this PC**), with no sign-in and no beta limit.
+
+## Removing access
+
+Sign out in GrandJob Sanidrain, or remove GrandJob Sanidrain at myaccount.google.com → Security → Your connections to third-party apps.
+`,
+  },
+  {
+    id: 'it-dropbox',
+    group: 'it',
+    title: 'Dropbox and Dropbox teams',
+    summary: 'Allowing GrandJob Sanidrain, team folders and sharing the stock folder.',
+    body: `
+GrandJob Sanidrain uses Dropbox only for stock sync: to read and write small files in one shared folder.
+
+## What GrandJob Sanidrain asks for
+
+- **Read and write files and folders:** for the stock folder you connect. GrandJob Sanidrain needs full Dropbox access because an "app folder" can't see a folder someone shared with you.
+- **Account details:** the person's name and email address, to show who's signed in.
+
+## The shared folder
+
+1. Create the folder, for example **/GrandJob Stock**, and share it with each engineer with **Can edit**.
+2. Each engineer accepts the share (for personal accounts, **Add to my Dropbox**).
+3. Everyone enters **the same path** in GrandJob Sanidrain, such as /GrandJob Stock. If an engineer moved the shared folder somewhere else in their Dropbox, they enter their own path instead.
+
+## Dropbox teams
+
+- **Team folders and team spaces:** GrandJob Sanidrain detects a team space and starts paths from the team root, so a team folder has the same path for everyone, such as /GrandJob Stock.
+- **App permissions:** if your team admin limits which apps members can connect, ask them to allow GrandJob Sanidrain in the Dropbox Admin console.
+
+## Windows PCs
+
+On PCs, GrandJob Sanidrain can use the folder through the Dropbox desktop app instead (choose **A synced folder on this PC**), with no sign-in.
+
+## Removing access
+
+Sign out in GrandJob Sanidrain, or remove GrandJob Sanidrain at dropbox.com → Settings → Connected apps.
+`,
+  },
+  {
+    id: 'trouble',
+    group: 'use',
+    title: 'Problems and questions',
+    summary: 'Quick answers when something doesn’t work.',
+    body: `
+## A test email fails
+
+- **Gmail:** use an app password, not your normal password. See [[email|Sending reports by email]].
+- **Microsoft 365:** Authenticated SMTP must be on for the mailbox. "Basic authentication is not supported" means your admin has switched off password sign-in for SMTP.
+- **Check:** the server, port and security setting match what your email host gives.
+
+## Backups don't reach Google Drive
+
+Tap **Change Google Drive location** and, in the picker, choose **Drive** from the menu (not "Recent" or "Downloads"). Other locations can't be updated automatically.
+
+## Stock figures differ between devices
+
+See **When the numbers look wrong** in [[sync|Sharing stock between devices]].
+
+## I've lost the backup password
+
+A backup can't be opened without it. Set a new password in **Backup and restore**, and make a new backup straight away.
+
+## I've forgotten the admin PIN
+
+The PIN can't be reset. The only way back is to clear GrandJob Sanidrain's data (Android: Settings → Apps → GrandJob Sanidrain → Storage → Clear storage), then on the welcome screen choose **Restore from a backup → Everything**. The PIN goes back to what it was when that backup was made, and anything done since that backup is lost.
+
+## I've got a new phone
+
+On the old phone, **Back up now**. On the new phone, **Restore from a backup → Everything**. If you use stock sync, sign in again in **Stock locations and sync** and tap **Connect folder**.
+`,
+  },
+];
+
+export const chapter = (id) => CHAPTERS.find((c) => c.id === id);
+
+/** Split a chapter body into blocks: {t:'h'|'p'|'ul'|'ol'|'note', text|items}. */
+export function parseBody(body) {
+  const blocks = [];
+  for (const raw of String(body).trim().split(/\n\s*\n/)) {
+    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) continue;
+    if (lines[0].startsWith('## ')) {
+      blocks.push({ t: 'h', text: lines[0].slice(3) });
+      lines.shift();
+      if (!lines.length) continue;
+    }
+    if (lines.every((l) => l.startsWith('- '))) blocks.push({ t: 'ul', items: lines.map((l) => l.slice(2)) });
+    else if (lines.every((l) => /^\d+\.\s/.test(l))) blocks.push({ t: 'ol', items: lines.map((l) => l.replace(/^\d+\.\s/, '')) });
+    else if (lines[0].startsWith('> ')) blocks.push({ t: 'note', text: lines.map((l) => l.replace(/^>\s?/, '')).join(' ') });
+    else blocks.push({ t: 'p', text: lines.join(' ') });
+  }
+  return blocks;
+}
+
+/** Plain text of an inline string: no ** markers, links become their text. */
+export const plain = (s) => String(s).replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[\[[\w-]+\|(.+?)\]\]/g, '$1');
+
+/** Search every chapter. Returns [{chapter, heading, snippet}], best matches first. */
+export function searchHelp(query) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+  if (!words.length) return [];
+  const hits = [];
+  for (const c of CHAPTERS) {
+    let heading = '';
+    const sections = [{ heading: '', text: `${c.title} ${c.summary}`, show: c.summary, boost: 3 }];
+    for (const b of parseBody(c.body)) {
+      if (b.t === 'h') { heading = b.text; sections.push({ heading, text: heading, boost: 2 }); continue; }
+      sections.push({ heading, text: plain(b.text || b.items.join(' ')), boost: 1 });
+    }
+    let best = null;
+    for (const s of sections) {
+      const lower = s.text.toLowerCase();
+      const where = `${c.title} ${s.heading}`.toLowerCase();
+      if (!words.every((w) => has(lower, w) || has(where, w))) continue;
+      const score = words.reduce((n, w) => n + (has(lower, w) ? s.boost : 0), 0);
+      if (!best || score > best.score) best = { chapter: c, heading: s.heading, snippet: snippetOf(s.show || s.text, words[0]), score };
+    }
+    if (best) hits.push(best);
+  }
+  return hits.sort((a, b) => b.score - a.score);
+}
+
+// Words match at the start of a word: "app" finds "app password", not "approval".
+const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const has = (text, w) => new RegExp(`(^|[^\\p{L}\\p{N}])${esc(w)}`, 'u').test(text);
+
+function snippetOf(text, word) {
+  if (text.length <= 140) return text;
+  const i = Math.max(0, text.toLowerCase().indexOf(word));
+  let start = Math.max(0, i - 50);
+  if (start) start = text.indexOf(' ', start) + 1;
+  let end = Math.min(text.length, start + 140);
+  if (end < text.length) end = text.lastIndexOf(' ', end);
+  const body = text.slice(start, end).replace(/[\s.,:;]+$/, '');
+  return `${start ? '…' : ''}${body}${end < text.length ? '…' : ''}`;
+}

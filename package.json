@@ -1,0 +1,29 @@
+{
+  "name": "grandjob-sanidrain",
+  "version": "1.0.0",
+  "description": "GrandJob Sanidrain — site surveys, job reports and sign-off for Sanidrain drain cleaning and pest control (works offline, data stays on the phone)",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "author": "CyberCorvus Ltd",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "dev": "node tests/serve.mjs 8787",
+    "configure": "node scripts/configure.mjs",
+    "android": "npx cap add android && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@capacitor/share": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
+    "grandjob-native": "file:plugins/grandjob-native",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/browser": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.0.0"
+  }
+}

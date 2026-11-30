@@ -1,0 +1,18 @@
+{
+  "appId": "com.cybercorvus.grandjob.sanidrain",
+  "appName": "GrandJob Sanidrain",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "adjustMarginsForEdgeToEdge": "disable",
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#0B4A7D",
+      "showSpinner": false
+    }
+  }
+}

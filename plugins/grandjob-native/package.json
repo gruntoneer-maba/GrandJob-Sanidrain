@@ -1,0 +1,13 @@
+{
+  "name": "grandjob-native",
+  "version": "1.0.0",
+  "description": "GrandJob native helpers: SMTP email, Storage Access Framework files, email app hand-off",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "index.js",
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  }
+}

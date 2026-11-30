@@ -1,0 +1,215 @@
+name: Security scans
+
+# Runs every scanner we use and publishes all results as one zip on a
+# pre-release called "security-scan-N" (results are never uploaded anywhere else).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1' # every Monday night
+
+permissions:
+  contents: write
+  security-events: write
+  actions: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.workspace }}/results
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # full history, for the secrets scan
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare
+        run: |
+          mkdir -p "$R"
+          echo "commit=$(git rev-parse HEAD)" >> "$R/info.txt"
+          echo "date=$(date -u +%FT%TZ)" >> "$R/info.txt"
+          echo "release=$(gh release view --json tagName -q .tagName)" >> "$R/info.txt"
+
+      # ---------- 1. Secrets in the code and in every past commit
+      - name: Gitleaks (secrets, full git history)
+        continue-on-error: true
+        run: |
+          gh release download -R gitleaks/gitleaks -p '*linux_x64.tar.gz' -D /tmp/gl
+          tar -xzf /tmp/gl/*.tar.gz -C /tmp/gl
+          /tmp/gl/gitleaks version > "$R/gitleaks-version.txt"
+          /tmp/gl/gitleaks git . --report-format json --report-path "$R/gitleaks.json" --exit-code 0 --redact
+
+      # ---------- 2. Install dependencies (lockfiles for the dependency scanners)
+      - name: Install app dependencies
+        run: |
+          npm install --no-audit --no-fund
+          (cd desktop && npm install --no-audit --no-fund --ignore-scripts)
+
+      - name: npm audit (app and Windows shell)
+        continue-on-error: true
+        run: |
+          npm audit --json > "$R/npm-audit-app.json" || true
+          (cd desktop && npm audit --json > "$R/npm-audit-desktop.json" || true)
+          npm ls --all --json > "$R/npm-tree-app.json" || true
+          (cd desktop && npm ls --all --json > "$R/npm-tree-desktop.json" || true)
+
+      # ---------- 3. Android project (for the Android library list and lint)
+      - name: Create the Android project
+        run: |
+          node scripts/configure.mjs
+          npx cap add android
+          node scripts/patch-android.mjs
+          npx cap sync android
+          mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
+
+      - name: Android library list
+        continue-on-error: true
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > "$R/gradle-app-deps.txt"
+          ./gradlew --no-daemon -q projects > "$R/gradle-projects.txt" || true
+          for p in $(grep -oE "Project ':[^']+'" "$R/gradle-projects.txt" | sed -E "s/Project '(.*)'/\1/"); do
+            ./gradlew --no-daemon -q "$p:dependencies" --configuration releaseRuntimeClasspath >> "$R/gradle-module-deps.txt" 2>/dev/null || true
+          done
+          node ../scripts/gradle-lockfile.mjs "$R/gradle-app-deps.txt" "$R/gradle-module-deps.txt" > gradle.lockfile
+          cp gradle.lockfile "$R/gradle.lockfile"
+
+      - name: Android lint (includes security checks)
+        continue-on-error: true
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon lintDebug -Dlint.abortOnError=false || true
+          find . -path '*/build/reports/lint-results-debug.*' -exec cp {} "$R/" \; || true
+          for f in $(find . -name 'lint-results-debug.xml'); do cp "$f" "$R/lint-$(echo "$f" | cut -d/ -f2).xml"; done
+
+      # ---------- 4. Known vulnerabilities in libraries
+      - name: OSV-Scanner (npm and Android libraries)
+        continue-on-error: true
+        run: |
+          gh release download -R google/osv-scanner -p 'osv-scanner_linux_amd64' -O /tmp/osv-scanner
+          chmod +x /tmp/osv-scanner
+          /tmp/osv-scanner --version > "$R/osv-version.txt" || true
+          /tmp/osv-scanner scan source --all-packages --format json --output "$R/osv.json" \
+            --lockfile package-lock.json --lockfile desktop/package-lock.json --lockfile android/gradle.lockfile || true
+
+      - name: Trivy (vulnerabilities, secrets, config)
+        continue-on-error: true
+        run: |
+          gh release download -R aquasecurity/trivy -p 'trivy_*_Linux-64bit.tar.gz' -D /tmp/trivy
+          tar -xzf /tmp/trivy/*.tar.gz -C /tmp/trivy
+          /tmp/trivy/trivy --version > "$R/trivy-version.txt"
+          /tmp/trivy/trivy fs --scanners vuln,secret,misconfig --format json --output "$R/trivy.json" \
+            --skip-dirs android/app/build --skip-dirs android/build .
+
+      # ---------- 5. Code analysis
+      - name: Semgrep
+        continue-on-error: true
+        run: |
+          pip install --quiet semgrep
+          semgrep --version > "$R/semgrep-version.txt"
+          semgrep scan --metrics off --json --output "$R/semgrep.json" \
+            --config p/default --config p/owasp-top-ten --config p/javascript --config p/java \
+            --config p/secrets --config p/xss --config p/github-actions \
+            --exclude node_modules --exclude android --exclude 'desktop/node_modules' --exclude tests \
+            www plugins desktop scripts .github || true
+
+      - name: mobsfscan (Android source)
+        continue-on-error: true
+        run: |
+          pip install --quiet mobsfscan
+          mobsfscan --json -o "$R/mobsfscan.json" plugins android/app/src/main || true
+
+      - name: Electronegativity (Electron security)
+        continue-on-error: true
+        run: |
+          npx --yes @doyensec/electronegativity -i desktop -o "$R/electronegativity.csv" -r || true
+
+      - name: CodeQL init
+        uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+        continue-on-error: true
+        with:
+          languages: javascript-typescript, java-kotlin
+          build-mode: none
+          queries: security-extended
+          config: |
+            paths: [www, plugins, desktop/main.js, desktop/preload.js, desktop/handlers.js, scripts]
+
+      - name: CodeQL analyze
+        uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+        continue-on-error: true
+        with:
+          upload: never
+          output: results/codeql
+
+      # ---------- 6. The built files: malware and APK checks
+      - name: Download the latest release
+        run: |
+          mkdir -p /tmp/rel
+          gh release download "$(gh release view --json tagName -q .tagName)" -D /tmp/rel
+          ls -la /tmp/rel > "$R/release-files.txt"
+          (cd /tmp/rel && sha256sum *) > "$R/release-sha256.txt"
+
+      - name: ClamAV (antivirus) on the APK, installer and source
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clamav clamav-freshclam > /dev/null
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet || sudo freshclam
+          clamscan --version > "$R/clamav-version.txt"
+          clamscan -r --scan-archive=yes --max-filesize=400M --max-scansize=1000M /tmp/rel www plugins desktop/main.js desktop/preload.js desktop/handlers.js > "$R/clamav.txt" || true
+          # Unpack the Windows installer and scan every file inside on its own,
+          # so any detection can be traced to the exact file.
+          sudo apt-get install -y -qq p7zip-full > /dev/null
+          mkdir -p /tmp/exe && 7z x -y -o/tmp/exe /tmp/rel/*.exe > /dev/null || true
+          for z in $(find /tmp/exe -name '*.7z'); do 7z x -y -o"${z%.7z}" "$z" > /dev/null || true; done
+          find /tmp/exe -type f | sed 's#^/tmp/exe/##' | sort > "$R/installer-files.txt"
+          clamscan -r --max-filesize=400M --max-scansize=1000M /tmp/exe > "$R/clamav-installer-unpacked.txt" || true
+          # The plain NSIS installer stub electron-builder uses, for comparison.
+          (cd /tmp/exe && find . -maxdepth 2 -type f \( -name '*.dll' -o -name '*.exe' \) -exec sha256sum {} \;) > "$R/installer-binaries-sha256.txt" || true
+
+      - name: APK permissions, signature and components
+        continue-on-error: true
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=$(ls /tmp/rel/*.apk | head -1)
+          "$BT/aapt" dump badging "$APK" > "$R/apk-badging.txt"
+          "$BT/aapt" dump permissions "$APK" > "$R/apk-permissions.txt"
+          "$BT/aapt" dump xmltree "$APK" --file AndroidManifest.xml > "$R/apk-manifest.txt" || "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml > "$R/apk-manifest.txt"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" > "$R/apk-signature.txt" 2>&1 || true
+
+      - name: MobSF (full APK security analysis)
+        continue-on-error: true
+        run: |
+          KEY=$(openssl rand -hex 16) # throwaway key for the local MobSF container
+          docker run -d --name mobsf -p 8000:8000 -e MOBSF_API_KEY="$KEY" opensecurity/mobile-security-framework-mobsf:latest
+          for i in $(seq 1 60); do curl -sf http://localhost:8000/api_docs > /dev/null && break; sleep 5; done
+          APK=$(ls /tmp/rel/*.apk | head -1)
+          curl -sf -F "file=@$APK" -H "Authorization: $KEY" -o /tmp/up.json http://localhost:8000/api/v1/upload
+          H=$(jq -r .hash /tmp/up.json)
+          curl -sf --max-time 1800 -X POST -d "hash=$H" -H "Authorization: $KEY" -o /dev/null http://localhost:8000/api/v1/scan
+          curl -sf -X POST -d "hash=$H" -H "Authorization: $KEY" -o "$R/mobsf.json" http://localhost:8000/api/v1/report_json
+          curl -sf -X POST -d "hash=$H" -H "Authorization: $KEY" -o "$R/mobsf-scorecard.json" http://localhost:8000/api/v1/scorecard || true
+          curl -sf -X POST -d "hash=$H" -H "Authorization: $KEY" -o "$R/mobsf-report.pdf" http://localhost:8000/api/v1/download_pdf || true
+
+      # ---------- Publish
+      - name: Publish the results
+        if: always()
+        run: |
+          cd "$R/.." && zip -qr "security-results-${{ github.run_number }}.zip" results
+          gh release create "security-scan-${{ github.run_number }}" "security-results-${{ github.run_number }}.zip" \
+            --prerelease --title "Security scan ${{ github.run_number }}" \
+            --notes "Raw results of every security scanner, for commit ${{ github.sha }}. Not an app release." --target "${{ github.sha }}"

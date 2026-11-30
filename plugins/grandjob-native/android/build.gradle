@@ -1,0 +1,70 @@
+ext {
+    junitVersion = project.hasProperty('junitVersion') ? rootProject.ext.junitVersion : '4.13.2'
+    androidxAppCompatVersion = project.hasProperty('androidxAppCompatVersion') ? rootProject.ext.androidxAppCompatVersion : '1.7.0'
+    androidxCoreVersion = project.hasProperty('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.15.0'
+    androidxActivityVersion = project.hasProperty('androidxActivityVersion') ? rootProject.ext.androidxActivityVersion : '1.9.3'
+}
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.7.2'
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    namespace "com.cybercorvus.grandjob.nativebridge"
+    compileSdk project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
+    defaultConfig {
+        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 23
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 35
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    lintOptions {
+        abortOnError false
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+// Email: Eclipse Angus Mail, sending only. The jar is repacked without the parts
+// listed in mail-send-only/excludes.txt (mail reading, old NTLM/DIGEST-MD5 sign-in),
+// so that code isn't in the app at all.
+configurations {
+    angusMailFull { transitive = false }
+}
+def angusSendOnly = tasks.register('angusMailSendOnly', Jar) {
+    def excludesFile = file('mail-send-only/excludes.txt')
+    inputs.file(excludesFile)
+    archiveFileName = 'jakarta.mail-2.0.5-send-only.jar'
+    destinationDirectory = layout.buildDirectory.dir('angus-mail-send-only')
+    from({ zipTree(configurations.angusMailFull.singleFile) }) {
+        excludesFile.readLines().findAll { it.trim() && !it.startsWith('#') }.each { exclude it.trim() }
+    }
+    from('mail-send-only') { exclude 'excludes.txt' }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+dependencies {
+    angusMailFull 'org.eclipse.angus:jakarta.mail:2.0.5'
+    implementation project(':capacitor-android')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.core:core:$androidxCoreVersion"
+    implementation "androidx.activity:activity:$androidxActivityVersion"
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+    implementation 'com.google.android.gms:play-services-auth:21.2.0'
+    implementation files(angusSendOnly)
+    implementation 'org.eclipse.angus:angus-activation:2.0.3'
+    implementation 'jakarta.activation:jakarta.activation-api:2.1.4'
+}

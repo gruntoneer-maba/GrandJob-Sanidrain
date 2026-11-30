@@ -1,0 +1,2 @@
+org.eclipse.angus.mail.smtp.SMTPProvider
+org.eclipse.angus.mail.smtp.SMTPSSLProvider

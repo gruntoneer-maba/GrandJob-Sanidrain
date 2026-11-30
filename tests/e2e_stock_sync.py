@@ -1,0 +1,193 @@
+"""Two devices (HQ PC + engineer) sharing stock through one synced folder.
+Needs tests/out/e2e.gjbackup from e2e_app.py."""
+import os, sys, json, re
+from playwright.sync_api import sync_playwright, expect
+
+BASE = os.environ.get('BASE', 'http://localhost:8787')
+APP = f'{BASE}/www/index.html'
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, 'out')
+SHOTS = os.path.join(OUT, 'shots')
+PIN = '482915'
+errors = []
+FOLDER = {}   # the shared "OneDrive" folder: name -> {text, modified}
+clock = [0]
+
+def py_folder(op, args):
+    if op == 'list':
+        return [{'name': n, 'modified': str(f['modified'])} for n, f in FOLDER.items()]
+    if op == 'read':
+        return FOLDER[args['name']]['text']
+    if op == 'write':
+        clock[0] += 1
+        FOLDER[args['fileName']] = {'text': args['text'], 'modified': clock[0]}
+        return {'path': 'SHARED/' + args['fileName'], 'name': args['fileName']}
+    raise Exception('bad op')
+
+BRIDGE = """
+(() => {
+  const call = (op, args) => window.pyFolder(op, args);
+  window.GrandJobDesktop = {
+    platform: 'windows',
+    chooseFolder: async () => 'C:\\\\Users\\\\HQ\\\\OneDrive - Murphy\\\\GrandJob Stock',
+    listFolder: () => call('list', {}),
+    readFolderFile: ({ name }) => call('read', { name }),
+    writeToFolder: ({ fileName, bytes }) => call('write', { fileName, text: new TextDecoder().decode(bytes) }),
+    canWriteFolder: async () => true,
+    saveLocalBackup: async () => true, listLocalBackups: async () => [], readLocalBackup: async () => null, deleteLocalBackup: async () => true,
+    saveAs: async (a) => ({ path: a.fileName, name: a.fileName }), composeEmail: async () => ({}), sendMail: async () => ({ ok: true }), openExternal: async () => true,
+  };
+})();
+"""
+
+def type_pin(page, pin):
+    page.wait_for_selector('.pin-keys')
+    for d in pin:
+        page.click(f'.pin-keys [data-k="{d}"]')
+
+def restore(page, mode):
+    page.goto(APP)
+    with page.expect_file_chooser() as fc:
+        page.click('#restore')
+    fc.value.set_files(os.path.join(OUT, 'e2e.gjbackup'))
+    page.fill('#modal input[type=password]', 'van-backup-2026')
+    page.click('#modal button.primary')
+    page.check(f'input[name=mode][value={mode}]')
+    page.click('#modal [data-a="1"]')
+    expect(page.locator('#new')).to_be_visible(timeout=10000)
+
+def device(browser, width, height):
+    ctx = browser.new_context(viewport={'width': width, 'height': height})
+    ctx.expose_function('pyFolder', py_folder)
+    ctx.add_init_script(BRIDGE)
+    page = ctx.new_page()
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('console', lambda m: errors.append('CSP: ' + m.text) if 'Content Security Policy' in m.text else None)
+    return page
+
+def sync_now(page):
+    page.click('#syncNow')
+    expect(page.locator('#toast')).to_have_text(re.compile(r'Synced: \d+ new change|Stock is up to date'), timeout=10000)
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+
+    # ---------- HQ PC: switch on warehouse + vans and connect the shared folder
+    hq = device(b, 1280, 800)
+    restore(hq, 'all')
+    hq.goto(APP + '#/admin/sync')
+    type_pin(hq, PIN)
+    hq.check('input[name=mode][value=locations]')
+    expect(hq.locator('input[name=provider][value=folder]')).to_be_checked()
+    hq.click('#pickFolder')
+    expect(hq.locator('#toast')).to_contain_text('Connected', timeout=10000)
+    assert len(FOLDER) == 1, FOLDER.keys()
+    hq.screenshot(path=os.path.join(SHOTS, '50-sync-setup.png'), full_page=True)
+    # delivery of 10 RatStops into the warehouse
+    hq.goto(APP + '#/admin/materials')
+    hq.locator('.line', has_text='RatStop non-return valve 150mm').click()
+    expect(hq.locator('.loc-table')).to_contain_text('Warehouse / HQ')
+    hq.click('#adjust')
+    hq.fill('#af [name=qty]', '10')
+    hq.click('#af button.primary')
+    expect(hq.locator('.loc-table')).to_contain_text('14 each')
+    print('HQ set up OK')
+
+    # ---------- Engineer device: copy the company setup, pick Ciara, connect the same folder
+    eng = device(b, 400, 860)
+    restore(eng, 'setup')
+    eng.goto(APP + '#/settings')
+    eng.select_option('#eng', label='Ciara Walsh')
+    eng.goto(APP + '#/admin/sync')
+    type_pin(eng, PIN)
+    eng.check('input[name=mode][value=locations]')  # backup predates the switch; a fresh one would carry it
+    eng.click('#pickFolder')
+    expect(eng.locator('#toast')).to_contain_text('2 devices', timeout=10000)
+    eng.goto(APP + '#/admin/materials')
+    expect(eng.locator('.line', has_text='RatStop non-return valve 150mm')).to_contain_text('14 each')
+    print('engineer sees HQ stock OK')
+
+    # ---------- Engineer requests 3 RatStops for the van
+    eng.goto(APP + '#/settings')
+    eng.click('text=My van stock')
+    expect(eng.locator('text=Nothing in the van yet')).to_be_visible()
+    eng.click('#req')
+    eng.fill('#rq', 'ratstop 150')
+    eng.fill('#rl [data-m]', '3')
+    eng.fill('#rn', 'For the Kelly job')
+    eng.screenshot(path=os.path.join(SHOTS, '51-request.png'))
+    eng.click('#rs')
+    expect(eng.locator('.pill.requested')).to_have_text('Waiting for HQ')
+    sync_now(eng)
+
+    # ---------- HQ approves (sends 3)
+    hq.goto(APP + '#/admin/requests')
+    sync_now(hq)
+    expect(hq.locator('.req', has_text='Ciara Walsh')).to_contain_text('Asked 3')
+    hq.screenshot(path=os.path.join(SHOTS, '52-approve.png'))
+    hq.click('[data-approve]')
+    expect(hq.locator('#toast')).to_contain_text('Moved to Ciara Walsh’s van')
+    sync_now(hq)
+    print('request + approval OK')
+
+    # ---------- Engineer sees 3 in the van, uses 1 on a job
+    eng.goto(APP + '#/van')
+    sync_now(eng)
+    expect(eng.locator('.line', has_text='RatStop non-return valve 150mm')).to_contain_text('3 each')
+    expect(eng.locator('.pill.approved')).to_be_visible()
+    eng.screenshot(path=os.path.join(SHOTS, '53-van.png'), full_page=True)
+    eng.goto(APP + '#/')
+    eng.click('#new')
+    eng.click('.client-pick button:has-text("Sanidrain (own customers)")')
+    expect(eng.locator('[name=engineerId] option:checked')).to_have_text('Ciara Walsh')
+    eng.fill('[name=customerName]', 'Aoife Kelly')
+    eng.fill('[name=siteAddress]', '3 Example Lane, Dublin 15')
+    def pad_sign():
+        eng.wait_for_selector('#pad')
+        eng.evaluate("document.querySelector('#pad').scrollIntoView({block:'center'})")
+        bx = eng.locator('#pad').bounding_box()
+        eng.mouse.move(bx['x'] + 30, bx['y'] + 120); eng.mouse.down()
+        for i in range(1, 25):
+            eng.mouse.move(bx['x'] + 30 + i * 12, bx['y'] + (60 if i % 2 else 140), steps=2)
+        eng.mouse.up()
+    eng.click('#finish')
+    eng.click('#modal [data-a="1"]')  # no findings
+    eng.click('#modal [data-a="1"]')  # no drawing
+    pad_sign()
+    eng.click('#finish')
+    expect(eng.locator('text=Survey done.')).to_be_visible()
+    eng.click('#start')
+    eng.fill('[name=workDone]', 'Fitted a RatStop.')
+    eng.click('#addCat')
+    expect(eng.locator('#ml [data-m]', has_text='RatStop non-return valve 150mm')).to_contain_text('3 each in the van')
+    eng.click('#ml [data-m]:has-text("RatStop non-return valve 150mm")')
+    eng.click('#lf button.primary')
+    eng.click('#sign')
+    eng.click('#modal [data-a="1"]')  # no after photos
+    eng.check('#terms'); eng.check('#ok')
+    for who in ['customer', 'engineer']:
+        pad_sign()
+        eng.click('#finish')
+        if who == 'customer':
+            expect(eng.locator('.sign-intro')).to_have_text('Engineer sign-off')
+    expect(eng.locator('text=Job done.')).to_be_visible()
+    eng.goto(APP + '#/van')
+    sync_now(eng)
+    expect(eng.locator('.line', has_text='RatStop non-return valve 150mm')).to_contain_text('2 each')
+
+    # ---------- HQ sees the warehouse, the van and the total
+    hq.goto(APP + '#/admin/materials')
+    sync_now(hq)
+    hq.locator('.line', has_text='RatStop non-return valve 150mm').click()
+    table = hq.locator('.loc-table')
+    expect(table).to_contain_text('Ciara Walsh’s van')
+    txt = table.inner_text()
+    assert 'Warehouse / HQ\n11 each' in txt and 'Ciara Walsh’s van\n2 each' in txt and 'Total\n13 each' in txt, txt
+    hq.screenshot(path=os.path.join(SHOTS, '54-hq-locations.png'), full_page=True)
+    assert len(FOLDER) == 2, list(FOLDER)
+    print('HQ totals OK: warehouse 11, Ciara van 2, total 13')
+    b.close()
+
+if errors:
+    print('PAGE ERRORS', errors); sys.exit(1)
+print('STOCK SYNC CHECKS PASSED')

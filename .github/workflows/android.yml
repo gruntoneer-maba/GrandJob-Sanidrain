@@ -1,0 +1,199 @@
+name: Build Android APK and Windows installer
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request: # checks only: tests and builds run, nothing is released
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VERSION: 1.0.${{ github.run_number }}
+
+jobs:
+  email-test:
+    # Sends real emails through both email libraries to a local test mail
+    # server before any app is built.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Start a local test mail server
+        run: |
+          pip install --quiet aiosmtpd
+          python tests/smtp_capture.py /tmp/mail-win 2525 &
+          python tests/smtp_capture.py /tmp/mail-android 2526 &
+          sleep 3
+      - name: Windows app email (nodemailer)
+        run: |
+          (cd desktop && npm install --no-audit --no-fund --ignore-scripts)
+          node tests/smtp-live.mjs /tmp/mail-win 2525
+      - name: Android app email (Angus Mail)
+        run: |
+          M=https://repo1.maven.org/maven2
+          mkdir -p /tmp/jars
+          curl -sfL -o /tmp/jars/mail-full.jar $M/org/eclipse/angus/jakarta.mail/2.0.5/jakarta.mail-2.0.5.jar
+          python tests/mail_send_only.py /tmp/jars/mail-full.jar /tmp/jars/mail.jar
+          curl -sfL -o /tmp/jars/activation.jar $M/org/eclipse/angus/angus-activation/2.0.3/angus-activation-2.0.3.jar
+          curl -sfL -o /tmp/jars/activation-api.jar $M/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.jar
+          CP=/tmp/jars/mail.jar:/tmp/jars/activation.jar:/tmp/jars/activation-api.jar
+          javac -encoding UTF-8 -cp "$CP" -d /tmp/mailsmoke tests/java/MailSmoke.java
+          java -cp "$CP:/tmp/mailsmoke" MailSmoke 2526
+          grep -q 'GJ-261126-K7QP.pdf' /tmp/mail-android/1.eml
+
+  build:
+    needs: email-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Run tests
+        run: node --test tests/*.test.mjs
+
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Stamp the version number and sign-in ids
+        env:
+          APP_VERSION: ${{ env.VERSION }}
+          MS_CLIENT_ID: ${{ vars.MS_CLIENT_ID || secrets.MS_CLIENT_ID }}
+          DROPBOX_APP_KEY: ${{ vars.DROPBOX_APP_KEY || secrets.DROPBOX_APP_KEY }}
+        run: node scripts/configure.mjs
+
+      - name: Create the Android project
+        run: npx cap add android
+
+      - name: App icon and splash screen
+        continue-on-error: true
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#0B4A7D' --splashBackgroundColor '#0B4A7D' --splashBackgroundColorDark '#0B4A7D'
+
+      - name: Set version and packaging options
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: ${{ env.VERSION }}
+        run: node scripts/patch-android.mjs
+
+      - name: Sync web app into Android
+        run: npx cap sync android
+
+      # Signing. Until the repository variable USE_RELEASE_KEY is "true", every
+      # build is signed with the shared key in ci/debug.keystore, so a new APK
+      # installs over the old one. With it on, the private release key stored in
+      # the RELEASE_KEYSTORE_* secrets is used instead (phones reinstall once).
+      - name: Choose the signing key
+        env:
+          USE_RELEASE_KEY: ${{ vars.USE_RELEASE_KEY }}
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
+          if [ "$(echo "$USE_RELEASE_KEY" | tr -d '[:space:]')" = "true" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
+            if [ -z "$KEYSTORE_B64" ]; then echo "::error::USE_RELEASE_KEY is on but RELEASE_KEYSTORE_BASE64 is missing"; exit 1; fi
+            # Values pasted into GitHub's settings can pick up a stray space or line break.
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.keystore"
+            ksp=$(printf '%s' "$KS_PASS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            kp=$(printf '%s' "$KEY_PASS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            ka=$(printf '%s' "$KEY_ALIAS" | tr -d '[:space:]')
+            [ -z "$kp" ] && kp="$ksp"
+            [ -z "$ka" ] && ka=grandjob
+            # No extra masking needed: GitHub already hides every line of a secret in the logs.
+            if ! keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass "$ksp" -alias "$ka" > /dev/null 2>&1; then
+              echo "::error::The release key or its password in the repository secrets don't match (checked RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS)"
+              exit 1
+            fi
+            keytool -list -v -keystore "$RUNNER_TEMP/release.keystore" -storepass "$ksp" -alias "$ka" | grep -E 'SHA1:'
+            { echo "GJ_KEYSTORE=$RUNNER_TEMP/release.keystore"; echo "GJ_KEYSTORE_PASSWORD=$ksp"; echo "GJ_KEY_PASSWORD=$kp"; echo "GJ_KEY_ALIAS=$ka"; } >> "$GITHUB_ENV"
+            echo "Signing with the private release key"
+          else
+            echo "Signing with the shared CI key"
+          fi
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk "GrandJob-Sanidrain-${VERSION}.apk"
+
+      # Extra copy under the run's Artifacts. Optional: if the account's Actions
+      # storage is full this must not stop the release below.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        continue-on-error: true
+        with:
+          name: GrandJob-Sanidrain-${{ env.VERSION }}
+          path: GrandJob-Sanidrain-*.apk
+          retention-days: 7
+
+      - name: Publish as a release (easy download on the phone)
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: GrandJob Sanidrain ${{ env.VERSION }}
+          files: GrandJob-Sanidrain-*.apk
+          body: |
+            **Android:** open this page on the phone and tap **GrandJob-Sanidrain-${{ env.VERSION }}.apk**.
+            **Windows 11:** download **GrandJob-Sanidrain-Setup-${{ env.VERSION }}.exe** and run it (the Windows installer appears a few minutes after the APK).
+            Both install over the previous version and keep your data.
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Stamp the version number
+        env:
+          APP_VERSION: ${{ env.VERSION }}
+        run: node scripts/configure.mjs
+
+      - name: Copy the app into the Windows shell
+        run: cp -r www desktop/www
+
+      - name: Install Electron
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      - name: Build the installer
+        working-directory: desktop
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Add the installer to the release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          files: desktop/dist/GrandJob-Sanidrain-Setup-*.exe

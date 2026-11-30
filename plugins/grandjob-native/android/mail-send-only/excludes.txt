@@ -1,0 +1,19 @@
+# Parts of the Angus Mail jar that GrandJob never uses. GrandJob only SENDS
+# email (SMTP), so the mail-reading code (IMAP, POP3) and the old NTLM and
+# DIGEST-MD5 sign-in methods (DES/MD5) are left out of the app.
+# One pattern per line, Gradle/Ant style; used by build.gradle and by the CI
+# email test (tests/mail_send_only.py), so both use exactly the same jar.
+org/eclipse/angus/mail/auth/Ntlm*
+org/eclipse/angus/mail/smtp/DigestMD5*
+org/eclipse/angus/mail/imap/**
+org/eclipse/angus/mail/iap/**
+org/eclipse/angus/mail/pop3/**
+org/eclipse/angus/mail/gimap/**
+module-info.class
+META-INF/versions/*/module-info.class
+META-INF/services/jakarta.mail.Provider
+META-INF/javamail.default.providers
+META-INF/jakarta.default.providers
+META-INF/*.SF
+META-INF/*.RSA
+META-INF/*.DSA

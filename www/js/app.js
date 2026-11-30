@@ -1,0 +1,638 @@
+// GrandJob Sanidrain — local-first engineer app for drain cleaning and pest control.
+// Every job starts with a site survey for a client company; the job report and
+// the survey use that client's logo and layout.
+import { db, requestPersistentStorage } from './db.js';
+import { settings, formatMoney } from './settings.js';
+import { SignaturePad } from './signature.js';
+import { formatDateTime } from './report.js';
+import { lineTotal, materialTotals, applyStockForJob } from './materials.js';
+import { maybeAutoBackup } from './services.js';
+import { hideSplash } from './native.js';
+import {
+  h, $, $$, render, go, setRouter, runCleanups, onLeave, hideOverlays, bar, toast, ask, sheet,
+  uuid, friendlyError, ICON, combo, unitCombo, watchKeyboard, root, appEl, setRoot, isWide,
+} from './ui.js';
+import { getClient, allClients, termsFor } from './clients.js';
+import { sectionsFor, formHtml, wireForm, missingRequired, filledSections, displayValue, tableRows } from './forms.js';
+import { photoCards, blobUrls, PHOTO_INPUTS } from './photos-ui.js';
+import { clientLogoUrls, logoThumb } from './clients-ui.js';
+import { emailFlow, shareReport, savePdfAs } from './report-actions.js';
+import { viewSurvey, viewSurveySign, viewSurveyDone, startNewSurvey, surveyState } from './views-survey.js';
+import { recommendationLines } from './inspection.js';
+import { viewWelcome, viewSetup } from './setup.js';
+import { UNITS, libraryFor, matchesTrades, searchMatch } from './trades.js';
+import { viewSettings, viewAdmin } from './admin.js';
+import { viewExpenses, viewExpense } from './views-expenses.js';
+import { viewVan } from './views-stock.js';
+import { viewHelp } from './views-help.js';
+import { stockSettings, stockLevels, syncSoon, startAutoSync, onSyncChange } from './stock-service.js';
+import { jobLocation, vanId } from './stock.js';
+import { requireAdmin } from './admin-lock.js';
+
+const live = new Set();
+
+// ---------------------------------------------------------------------------
+// Router
+// ---------------------------------------------------------------------------
+
+async function route() {
+  runCleanups();
+  live.clear();
+  hideOverlays();
+  const [, view = '', id = '', sub = ''] = (location.hash.slice(1) || '/').split('/');
+  setRoot(appEl);
+
+  if (view === 'help') return viewHelp(id);
+  if (!(await settings.setupDone())) {
+    if (view === 'setup') return viewSetup(id);
+    return viewWelcome();
+  }
+  // Tablets and PCs: list on the left, the chosen item on the right.
+  if (isWide()) {
+    if (view === '' || view === 'job' || view === 'survey') {
+      return split(() => viewList({ selected: id }), id ? () => (view === 'survey' ? viewSurvey(id) : viewJob(id)) : () => placeholder('Choose a survey or job from the list, or start a new site survey.'));
+    }
+    if (view === 'expenses' || view === 'expense') {
+      return split(() => viewExpenses({ selected: id }), id ? () => viewExpense(id) : () => placeholder('Choose a receipt, or add a new one.'));
+    }
+  }
+  switch (view) {
+    case 'survey': return viewSurvey(id);
+    case 'ssign': return viewSurveySign(id, sub || 'contact');
+    case 'sdone': return viewSurveyDone(id);
+    case 'job': return viewJob(id);
+    case 'sign': return viewSign(id, sub || 'customer');
+    case 'done': return viewDone(id);
+    case 'van': return viewVan();
+    case 'expenses': return viewExpenses();
+    case 'expense': return viewExpense(id);
+    case 'settings': return viewSettings();
+    case 'admin': return viewAdmin(id, sub);
+    default: return viewList();
+  }
+}
+setRouter(route);
+
+async function split(left, right) {
+  const keep = document.getElementById('paneList')?.scrollTop || 0;
+  appEl.innerHTML = '<div class="split"><aside class="pane pane-list" id="paneList"></aside><section class="pane pane-detail" id="paneDetail"></section></div>';
+  const L = document.getElementById('paneList');
+  const D = document.getElementById('paneDetail');
+  setRoot(L);
+  await left();
+  L.scrollTop = keep;
+  setRoot(D);
+  await right();
+}
+
+function placeholder(text) {
+  render(`<div class="pane-empty">${ICON.receipt}<p>${h(text)}</p></div>`);
+}
+
+function stateLabel(job) {
+  if (job.stage === 'survey') return surveyState(job);
+  if (job.status !== 'signed') return job.pendingCustomer ? 'Waiting for engineer signature' : 'Job in progress';
+  if (job.emails?.length) return `Emailed ${formatDateTime(job.emails.at(-1).at)}`;
+  return 'Signed · not emailed yet';
+}
+
+const tabOf = (j) => (j.status === 'signed' ? 'signed' : j.stage === 'survey' ? 'surveys' : 'todo');
+
+// ---------------------------------------------------------------------------
+// List: surveys, jobs in progress, signed jobs
+// ---------------------------------------------------------------------------
+
+async function viewList({ selected = '' } = {}) {
+  const tab = sessionStorage.getItem('gj.tab') || 'surveys';
+  const query = sessionStorage.getItem('gj.q') || '';
+  const [company, backup, clients] = await Promise.all([settings.company(), settings.backup(), allClients()]);
+  const clientName = (id) => clients.find((c) => c.id === id)?.name || '';
+  const nudge = !backup.password
+    ? { cls: 'waiting', text: 'Backups aren’t set up yet. If this device is lost, so are your surveys and jobs.', btn: 'Set up' }
+    : backup.lastError ? { cls: 'error', text: `Last backup had a problem: ${backup.lastError}`, btn: 'Check' } : null;
+
+  render(`${bar({ brand: true, settings: true, right: `<button class="icon-btn labelled" data-go="/expenses" aria-label="Expenses">${ICON.receipt}<span>Expenses</span></button>` })}
+    <main>
+      ${nudge ? `<div class="sync ${nudge.cls}"><span>${h(nudge.text)}</span><button data-go="/admin/backup">${nudge.btn}</button></div>` : ''}
+      <p class="company-line">${h(company.name)}</p>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="surveys" aria-selected="${tab === 'surveys'}">Surveys <span id="c-surveys"></span></button>
+        <button role="tab" data-tab="todo" aria-selected="${tab === 'todo'}">Jobs <span id="c-todo"></span></button>
+        <button role="tab" data-tab="signed" aria-selected="${tab === 'signed'}">Signed <span id="c-signed"></span></button>
+      </div>
+      <input class="search" id="q" type="search" placeholder="Search customer, address, client or ref" value="${h(query)}">
+      <div id="list"></div>
+    </main>
+    <div class="actions"><div class="fab-row"><button class="btn go" id="new">Start a site survey</button></div></div>`);
+
+  const draw = async () => {
+    const jobs = await db.allJobs();
+    const by = { surveys: [], todo: [], signed: [] };
+    for (const j of jobs) by[tabOf(j)].push(j);
+    by.signed.sort((a, b) => (b.customerSignedAt || '').localeCompare(a.customerSignedAt || ''));
+    for (const k of Object.keys(by)) $(`#c-${k}`).textContent = by[k].length ? `(${by[k].length})` : '';
+    const current = sessionStorage.getItem('gj.tab') || 'surveys';
+    const q = ($('#q')?.value || '').trim().toLowerCase();
+    const list = (by[current] || []).filter((j) => !q || [j.customerName, j.siteAddress, j.jobTitle, j.ref, j.survey?.ref, j.clientRef, clientName(j.clientId)]
+      .some((v) => (v || '').toLowerCase().includes(q)));
+    const el = $('#list');
+    if (!list.length) {
+      el.innerHTML = q ? `<div class="empty"><strong>No matches</strong>Nothing matches “${h(q)}”.</div>`
+        : current === 'surveys' ? '<div class="empty"><strong>No site surveys</strong>Every job starts with a site survey. Tap “Start a site survey” when you arrive on site.</div>'
+          : current === 'todo' ? '<div class="empty"><strong>No jobs in progress</strong>Finish a site survey, then start the job from it.</div>'
+            : '<div class="empty"><strong>No signed jobs yet</strong>Jobs appear here once the customer and engineer sign.</div>';
+      return;
+    }
+    const cls = (j) => (j.status === 'signed' ? (j.emails?.length ? 'signed-synced' : 'signed-pending') : j.stage === 'survey' ? (j.survey?.status === 'done' ? 'survey-done' : 'survey') : 'draft');
+    el.innerHTML = list.map((j) => `
+      <button class="docket ${cls(j)}${j.id === selected ? ' sel' : ''}" data-id="${h(j.id)}">
+        <div class="who">${h(j.customerName || j.siteAddress.split('\n')[0] || (j.stage === 'survey' ? 'New site survey' : 'New job'))}</div>
+        <div class="client">${h(clientName(j.clientId))}</div>
+        <div class="what">${h(j.stage === 'survey' ? (j.siteAddress || 'No details yet') : (j.jobTitle || j.siteAddress || 'No details yet'))}</div>
+        <div class="meta"><span>${h(j.clientRef || (j.stage === 'survey' ? j.survey?.ref : j.ref))}</span><span>${h(j.engineerName || '')}</span>
+        <span>${h(formatDateTime(j.customerSignedAt || j.updatedAt))}</span>
+        <span class="state">${h(stateLabel(j))}</span></div>
+      </button>`).join('');
+    $$('.docket', el).forEach((d) => d.addEventListener('click', () => {
+      const j = list.find((x) => x.id === d.dataset.id);
+      if (j?.stage === 'survey') {
+        const sv = j.survey || {};
+        go(sv.status !== 'done' && (sv.pendingContact || sv.contactSkipped) ? `/ssign/${j.id}/engineer` : `/survey/${j.id}`);
+        return;
+      }
+      go(j?.pendingCustomer ? `/sign/${d.dataset.id}/engineer` : `/job/${d.dataset.id}`);
+    }));
+  };
+
+  $$('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    sessionStorage.setItem('gj.tab', b.dataset.tab);
+    $$('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    draw();
+  }));
+  $('#q').addEventListener('input', (e) => { sessionStorage.setItem('gj.q', e.target.value); draw(); });
+  $('#new').onclick = startNewSurvey;
+  live.add(draw);
+  window.addEventListener('gj:changed', draw);
+  onLeave(() => window.removeEventListener('gj:changed', draw));
+  await draw();
+}
+
+// ---------------------------------------------------------------------------
+// Job editor
+// ---------------------------------------------------------------------------
+
+async function viewJob(id) {
+  const job = await db.getJob(id);
+  if (!job) { go('/', { replace: true }); return; }
+  if (job.stage === 'survey') { go(`/survey/${id}`, { replace: true }); return; }
+  if (job.status === 'signed') return viewSignedJob(job);
+  job.materials = job.materials || [];
+  job.values = job.values || {};
+  const [engineers, company, client] = await Promise.all([settings.engineers(), settings.company(), getClient(job.clientId)]);
+  const sections = sectionsFor(client, 'job');
+  const logos = await clientLogoUrls([client]);
+
+  const field = (name, label, { type = 'text', area = false, hint = '', optional = false, attrs = '' } = {}) => `
+    <label class="field"><span>${h(label)}${optional ? ' <em>(optional)</em>' : ''}</span>
+      ${area ? `<textarea class="input" name="${name}" ${attrs}>${h(job[name])}</textarea>`
+      : `<input class="input" name="${name}" type="${type}" value="${h(job[name])}" ${attrs}>`}
+    </label>${hint ? `<p class="hint">${h(hint)}</p>` : ''}`;
+
+  const sv = job.survey;
+  render(`${bar({ title: job.customerName || 'New job', back: '/' })}
+    <main class="cols"><div class="col">
+      <form id="f" autocomplete="off">
+        <div class="card">
+          <div class="client-line">${logoThumb(logos[client.id], client.name)}<div style="flex:1"><strong>${h(client.name)}</strong>
+            ${sv ? `<br><button type="button" class="link" data-go="/survey/${h(job.id)}">Site survey ${h(sv.ref)}${sv.completedAt ? `, ${h(formatDateTime(sv.completedAt))}` : ''}</button>` : ''}</div></div>
+          ${sv && recommendationLines(sv).length ? `<div class="hint recs" style="margin:10px 0 0"><strong>Key recommendations from the survey</strong><ul>${recommendationLines(sv).map((l) => `<li>${h(l)}</li>`).join('')}</ul></div>` : ''}
+          <label class="field" style="margin-top:12px"><span>${h(client.refLabel)}${client.refRequired ? '' : ' <em>(optional)</em>'}</span>
+            <input class="input" name="clientRef" value="${h(job.clientRef)}" autocapitalize="characters"></label>
+        </div>
+        <div class="card">
+          <h2>Customer</h2>
+          ${field('customerName', 'Customer / occupier', { attrs: 'autocapitalize="words"' })}
+          ${field('siteAddress', 'Site address', { area: true, attrs: 'rows="2" style="min-height:76px"' })}
+          <div class="row2">
+            ${field('siteContact', 'Site contact', { optional: true, attrs: 'autocapitalize="words"' })}
+            ${field('siteContactPhone', 'Contact phone', { type: 'tel', optional: true, attrs: 'inputmode="tel"' })}
+          </div>
+          <div class="row2">
+            ${field('customerPhone', 'Phone', { type: 'tel', optional: true, attrs: 'inputmode="tel"' })}
+            ${field('customerEmail', 'Email', { type: 'email', optional: true, attrs: 'inputmode="email"' })}
+          </div>
+        </div>
+        <div class="card">
+          <h2>The job</h2>
+          <label class="field"><span>Engineer</span><select class="input" name="engineerId">
+            ${engineers.map((e) => `<option value="${h(e.id)}" ${e.id === job.engineerId ? 'selected' : ''}>${h(e.name)}</option>`).join('')}
+          </select></label>
+          ${field('jobTitle', 'What’s the job?', { attrs: 'placeholder="e.g. Unblock foul drain and fit RatStop"' })}
+          ${field('workDone', 'Work carried out', { area: true, hint: 'This is what the customer signs for.' })}
+          ${field('notes', 'Notes and recommendations', { area: true, optional: true, hint: 'Shown on the report.', attrs: 'style="min-height:80px"' })}
+          <p class="hint">Started ${h(formatDateTime(job.startedAt))} · Ref ${h(job.ref)}</p>
+        </div>
+      </form>
+      <div id="job-form">${formHtml(sections, job.values)}</div>
+      </div><div class="col">
+      <div class="card" id="materials"></div>
+      <div class="card" id="photos-before"></div>
+      <div class="card" id="photos-after"></div>
+      <p style="text-align:center"><button class="link" id="del" style="color:var(--red)">Delete this job</button></p>
+    </div></main>
+    ${PHOTO_INPUTS}
+    <div class="actions"><div class="fab-row"><button class="btn go" id="sign">Get sign-off</button></div></div>`);
+
+  const pane = root;
+  if (!job.engineerId && engineers[0]) { job.engineerId = engineers[0].id; job.engineerName = engineers[0].name; }
+
+  let saveTimer;
+  let deleted = false;
+  const save = () => (deleted ? null : db.putJob(job).then(() => live.forEach((fn) => fn())));
+  $('#f').addEventListener('input', (e) => {
+    const n = e.target.name;
+    if (!n) return;
+    if (n === 'engineerId') {
+      job.engineerId = e.target.value;
+      job.engineerName = engineers.find((x) => x.id === e.target.value)?.name || '';
+      settings.setCurrentEngineer(job.engineerId);
+    } else {
+      job[n] = e.target.value;
+    }
+    if (n === 'customerName') pane.querySelector('.bar h1').textContent = e.target.value || 'New job';
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 350);
+  });
+  wireForm($('#job-form'), sections, job.values, () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 350); });
+  onLeave(() => { clearTimeout(saveTimer); save(); });
+
+  // ---- materials
+  const money = (n) => formatMoney(n, company.currency);
+  const drawMaterials = () => {
+    const t = materialTotals(job.materials, company.vatRate);
+    $('#materials').innerHTML = `<h2>Materials <span class="count">${job.materials.length ? `(${job.materials.length})` : ''}</span></h2>
+      ${job.materials.length ? `<div class="lines">${job.materials.map((l, i) => `
+        <button class="line" data-line="${i}">
+          <span class="line-main"><span class="line-name">${h(l.name)}</span>
+          <span class="line-sub">${h(l.qty)} ${h(l.unit || '')}${l.chargeable ? ` × ${h(money(l.unitPrice))}` : ''}</span></span>
+          <span class="line-right">${l.chargeable ? h(money(lineTotal(l))) : '<span class="tag">No charge</span>'}</span>
+        </button>`).join('')}</div>
+        ${t.chargeableCount ? `<p class="totals">Chargeable ${h(money(t.net))}${t.vatRate ? ` + VAT ${h(money(t.vat))} = <strong>${h(money(t.gross))}</strong>` : ''}</p>` : ''}`
+        : '<p class="hint">Add parts and materials used. Mark each one chargeable or not.</p>'}
+      <div class="photo-add"><button class="btn primary" id="addCat">Add from stock list</button><button class="btn" id="addFree">Other item</button></div>`;
+    $$('[data-line]').forEach((b) => b.addEventListener('click', () => editLine(Number(b.dataset.line))));
+    $('#addCat').onclick = pickFromCatalogue;
+    $('#addFree').onclick = () => editLine(-1);
+  };
+
+  const editLine = async (index) => {
+    const isNew = index < 0;
+    const l = isNew ? { id: uuid(), name: '', qty: 1, unit: 'each', unitPrice: 0, chargeable: true } : { ...job.materials[index] };
+    const stock = (await db.allMaterials()).filter((m) => m.active !== false && matchesTrades(m, company.trades || []));
+    const stockNames = new Set(stock.map((m) => m.name.toLowerCase()));
+    const lib = libraryFor(company.trades || []).filter((i) => !stockNames.has(i.name.toLowerCase()));
+    let linked = null;
+    const result = await sheet(`<h3>${isNew ? 'Add item' : 'Edit item'}</h3>
+      <form id="lf">
+        <label class="field"><span>Item</span><input class="input" name="name" value="${h(l.name)}" ${l.materialId ? 'readonly' : 'placeholder="Start typing to search"'}></label>
+        <div class="row2">
+          <label class="field"><span>Quantity</span><input class="input" name="qty" type="number" inputmode="decimal" step="any" min="0" value="${h(l.qty)}"></label>
+          <label class="field"><span>Unit</span><input class="input" name="unit" value="${h(l.unit)}" autocapitalize="off"></label>
+        </div>
+        <label class="agree"><input type="checkbox" name="chargeable" ${l.chargeable ? 'checked' : ''}><span>Chargeable to the customer</span></label>
+        <label class="field" id="pricef"><span>Unit price (${h(company.currency)}, before VAT)</span><input class="input" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${h(l.unitPrice)}"></label>
+        <div class="btns">${isNew ? '' : '<button type="button" class="btn danger" data-a="rm">Remove</button>'}
+          <button type="button" class="btn" data-a="0">Cancel</button><button class="btn primary">${isNew ? 'Add' : 'Save'}</button></div>
+      </form>`, (s, close) => {
+      const f = s.querySelector('#lf');
+      const togglePrice = () => { s.querySelector('#pricef').hidden = !f.chargeable.checked; };
+      f.chargeable.addEventListener('change', togglePrice);
+      togglePrice();
+      if (!l.materialId) {
+        combo(f.elements.namedItem('name'), {
+          max: 10,
+          options: (q) => {
+            if (!q) return [];
+            const fromStock = stock.filter((m) => searchMatch(`${m.name} ${m.sku || ''}`, q))
+              .map((m) => ({ label: m.name, sub: `stock list · ${money(m.price)}`, stock: m }));
+            const fromLib = lib.filter((i) => searchMatch(i.name, q)).map((i) => ({ label: i.name, sub: i.unit, lib: i }));
+            return [...fromStock, ...fromLib];
+          },
+          onPick: (it) => {
+            if (it.stock) {
+              linked = it.stock;
+              f.elements.name.value = it.stock.name;
+              f.unit.value = it.stock.unit || 'each';
+              f.unitPrice.value = Number(it.stock.price) || 0;
+              f.chargeable.checked = it.stock.chargeableDefault !== false;
+              togglePrice();
+            } else {
+              linked = null;
+              f.elements.name.value = it.lib.name;
+              f.unit.value = it.lib.unit;
+            }
+          },
+        });
+        f.elements.name.addEventListener('input', () => { linked = null; });
+      }
+      unitCombo(f.unit, UNITS);
+      if (!l.name) f.elements.name.focus();
+      s.querySelector('[data-a="0"]').onclick = () => close(null);
+      s.querySelector('[data-a="rm"]')?.addEventListener('click', () => close('remove'));
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const name = f.elements.name.value.trim();
+        const qty = Number(f.qty.value);
+        if (!name) { f.elements.name.focus(); return; }
+        if (!(qty > 0)) { f.qty.focus(); return; }
+        const out = { ...l, name, qty, unit: f.unit.value.trim(), chargeable: f.chargeable.checked, unitPrice: Number(f.unitPrice.value) || 0 };
+        if (linked) Object.assign(out, { materialId: linked.id, sku: linked.sku || '', custom: { ...(linked.custom || {}) } });
+        close(out);
+      };
+    });
+    if (!result) return;
+    if (result === 'remove') job.materials.splice(index, 1);
+    else if (isNew) job.materials.push(result);
+    else job.materials[index] = result;
+    await db.putJob(job);
+    drawMaterials();
+  };
+
+  const pickFromCatalogue = async () => {
+    const items = (await db.allMaterials()).filter((m) => m.active !== false && matchesTrades(m, company.trades || []));
+    const ss = await stockSettings();
+    const levels = await stockLevels();
+    const here = jobLocation(job, ss);
+    const qtyHere = (m) => (ss.mode === 'locations' ? levels.get(m.id)?.byLoc[here] || 0 : levels.get(m.id)?.total ?? m.stock ?? 0);
+    const whereLabel = ss.mode === 'locations' ? 'in the van' : 'in stock';
+    if (!items.length) {
+      const goAdmin = await ask({ title: 'Your stock list is empty', text: 'An admin can add materials in Settings → Materials and stock. You can still add other items by hand.', ok: 'Open stock list', cancel: 'Close' });
+      if (goAdmin) go('/admin/materials');
+      return;
+    }
+    const picked = await sheet(`<h3>Add from stock list</h3>
+      <input class="search" id="ms" type="search" placeholder="Search materials">
+      <div class="pick-list" id="ml"></div>
+      <div class="btns"><button class="btn" data-a="0">Close</button></div>`, (s, close) => {
+      const drawList = () => {
+        const q = s.querySelector('#ms').value.trim().toLowerCase();
+        const list = items.filter((m) => searchMatch(`${m.name} ${m.sku || ''}`, q));
+        s.querySelector('#ml').innerHTML = list.length ? list.map((m) => `<button class="line" data-m="${h(m.id)}">
+          <span class="line-main"><span class="line-name">${h(m.name)}</span><span class="line-sub">${h(m.sku || '')}${m.trackStock !== false ? `${m.sku ? ' · ' : ''}${h(qtyHere(m))} ${h(m.unit || '')} ${whereLabel}` : ''}</span></span>
+          <span class="line-right">${h(money(m.price))}</span></button>`).join('') : '<p class="hint">No matches.</p>';
+        s.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => close(items.find((m) => m.id === b.dataset.m))));
+      };
+      s.querySelector('#ms').addEventListener('input', drawList);
+      s.querySelector('[data-a="0"]').onclick = () => close(null);
+      drawList();
+    });
+    if (!picked) return;
+    job.materials.push({
+      id: uuid(), materialId: picked.id, name: picked.name, qty: 1, unit: picked.unit || 'each',
+      unitPrice: Number(picked.price) || 0, chargeable: picked.chargeableDefault !== false, custom: { ...(picked.custom || {}) }, sku: picked.sku || '',
+    });
+    await db.putJob(job);
+    drawMaterials();
+    editLine(job.materials.length - 1);
+  };
+
+  drawMaterials();
+  await photoCards(job, [
+    { kind: 'before', title: 'Before photos', hint: 'Snap the drain, chamber or problem before you start.' },
+    { kind: 'after', title: 'After photos', hint: 'Show the finished work: clear flow, repair, RatStop or stations fitted.' },
+  ], { stamp: job.ref });
+
+  $('#del').onclick = async () => {
+    if (!(await ask({ title: 'Delete this job?', text: 'The details and photos are removed from this device.', ok: 'Delete job', danger: true }))) return;
+    deleted = true;
+    clearTimeout(saveTimer);
+    await db.deleteJob(job.id);
+    go('/', { replace: true });
+  };
+
+  $('#sign').onclick = async () => {
+    clearTimeout(saveTimer);
+    await save();
+    if (!job.customerName.trim()) { toast('Add the customer’s name first.'); $('[name=customerName]').focus(); return; }
+    if (client.refRequired && !String(job.clientRef || '').trim()) { toast(`Add the ${client.refLabel} first.`); $('[name=clientRef]').focus(); return; }
+    if (!job.workDone.trim()) { toast('Describe the work carried out first.'); $('[name=workDone]').focus(); return; }
+    if (!job.engineerName) { toast('Choose the engineer first.'); return; }
+    const missing = missingRequired(sections, job.values);
+    if (missing.length) { toast(`Fill in: ${missing.join(', ')}`, 5000); return; }
+    if (!job.photos.some((p) => p.kind === 'after')
+      && !(await ask({ title: 'No after photos', text: 'Photos of the finished work protect you if there’s a dispute later.', ok: 'Continue anyway', cancel: 'Add photos' }))) return;
+    go(`/sign/${job.id}/customer`);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Signing: customer first, then the engineer
+// ---------------------------------------------------------------------------
+
+async function viewSign(id, who) {
+  const job = await db.getJob(id);
+  if (!job) { go('/', { replace: true }); return; }
+  if (job.status === 'signed') { go(`/job/${id}`, { replace: true }); return; }
+  if (who === 'engineer' && !job.pendingCustomer) { go(`/sign/${id}/customer`, { replace: true }); return; }
+  const [company, companyTerms, client] = await Promise.all([settings.company(), settings.terms(), getClient(job.clientId)]);
+  const terms = { ...companyTerms, text: termsFor(client, companyTerms.text) };
+  const customer = who === 'customer';
+
+  let body;
+  if (customer) {
+    const jobPhotos = job.photos.filter((p) => p.kind !== 'survey');
+    const urls = await blobUrls(jobPhotos.map((p) => p.id));
+    const after = jobPhotos.filter((p) => p.kind === 'after');
+    const shown = after.length ? after : jobPhotos;
+    const t = materialTotals(job.materials || [], company.vatRate);
+    body = `
+      <p class="sign-intro">Please check the work, then sign.</p>
+      <p class="hint">${h(client.self ? company.name : client.showContractor ? `${client.name} · carried out by ${company.name}` : client.name)} · ${h(job.engineerName)}</p>
+      <div class="card summary"><dl>
+        <dt>Job</dt><dd>${h(job.jobTitle || '—')}</dd>
+        <dt>Address</dt><dd>${h(job.siteAddress || '—')}</dd>
+        <dt>Work carried out</dt><dd class="clip">${h(job.workDone)}</dd>
+        ${job.notes ? `<dt>Notes</dt><dd>${h(job.notes)}</dd>` : ''}
+        ${(job.materials || []).length ? `<dt>Materials</dt><dd>${job.materials.map((l) => `${h(l.qty)} ${h(l.unit || '')} ${h(l.name)}${!client.showPrices || l.chargeable ? '' : ' (no charge)'}`).join('<br>')}
+          ${client.showPrices && t.chargeableCount ? `<br><strong>Chargeable materials: ${h(formatMoney(t.gross, company.currency))}${t.vatRate ? ' incl. VAT' : ''}</strong>` : ''}</dd>` : ''}
+        ${shown.length ? `<dt>Photos (${jobPhotos.length})</dt><dd><div class="thumbs">${shown.map((p) => `<img src="${urls[p.id] || ''}" alt="">`).join('')}</div></dd>` : ''}
+      </dl></div>
+      ${terms.text?.trim() ? `<details class="terms"><summary>Read the terms and conditions</summary><div class="terms-text">${h(terms.text)}</div></details>
+        <label class="agree"><input type="checkbox" id="terms"><span>I have read and accept the terms and conditions.</span></label>` : ''}
+      <label class="agree"><input type="checkbox" id="ok"><span>I’m happy that the work has been completed to my satisfaction.</span></label>
+      <label class="field"><span>Print name</span><input class="input" id="name" value="${h(job.customerName)}" autocapitalize="words"></label>`;
+  } else {
+    body = `
+      <p class="sign-intro">Engineer sign-off</p>
+      <p class="hint">${h(job.pendingCustomer.name)} has signed. Hand the phone back to the engineer.</p>
+      <label class="field"><span>Print name</span><input class="input" id="name" value="${h(job.engineerName)}" autocapitalize="words"></label>`;
+  }
+
+  render(`${bar({ title: customer ? 'Customer sign-off' : 'Engineer sign-off', back: customer ? `/job/${id}` : `/sign/${id}/customer` })}
+    <main class="cols sign-cols"><div class="col">${body}</div><div class="col">
+      <div class="pad-wrap"><canvas id="pad" aria-label="Signature area"></canvas>
+        <div class="baseline"></div><div class="x">×</div><div class="placeholder" id="ph">Sign here with your finger</div></div>
+      <div class="pad-tools"><button class="link" id="undo">Undo</button><button class="link" id="clear">Clear signature</button></div>
+    </div></main>
+    <div class="actions"><div class="fab-row"><button class="btn go" id="finish" disabled>${customer ? 'Next: engineer signs' : 'Finish job'}</button></div></div>`);
+
+  const pad = new SignaturePad($('#pad'));
+  onLeave(() => pad.destroy());
+  const nameEl = $('#name');
+  const termsEl = $('#terms');
+  const finish = $('#finish');
+  const needTerms = !!termsEl && terms.requireAcceptance !== false;
+  const update = () => {
+    $('#ph').hidden = pad.strokes.length > 0;
+    finish.disabled = pad.isEmpty() || !nameEl.value.trim() || (needTerms && !termsEl.checked);
+  };
+  pad.onChange = update;
+  $('#pad').addEventListener('pointerdown', () => { $('#ph').hidden = true; });
+  nameEl.addEventListener('input', update);
+  termsEl?.addEventListener('change', update);
+  $('#undo').onclick = () => { pad.undo(); update(); };
+  $('#clear').onclick = () => { pad.clear(); update(); };
+
+  finish.onclick = async () => {
+    finish.disabled = true;
+    finish.innerHTML = '<span class="spinner"></span> Saving…';
+    try {
+      const now = new Date().toISOString();
+      const sigId = uuid();
+      await db.putBlob({ id: sigId, jobId: job.id, kind: 'signature', blob: await pad.toJpeg() });
+      if (customer) {
+        if (job.pendingCustomer?.signatureId) await db.deleteBlob(job.pendingCustomer.signatureId);
+        job.pendingCustomer = {
+          name: nameEl.value.trim(), signatureId: sigId, at: now,
+          satisfied: $('#ok').checked, termsAccepted: !!termsEl?.checked,
+        };
+        await db.putJob(job);
+        go(`/sign/${job.id}/engineer`, { replace: true });
+        return;
+      }
+      const c = job.pendingCustomer;
+      Object.assign(job, {
+        customerSignedName: c.name, customerSignatureId: c.signatureId, customerSignedAt: c.at,
+        customerSatisfied: c.satisfied, termsAccepted: c.termsAccepted,
+        engineerSignedName: nameEl.value.trim(), engineerSignatureId: sigId, engineerSignedAt: now,
+        completedAt: now, status: 'signed',
+        snapshot: { company: await settings.company(), terms: terms.text, client: await getClient(job.clientId) },
+      });
+      delete job.pendingCustomer;
+      await applyStockForJob(job, (mid, delta, info) => db.moveStock(mid, delta, info), jobLocation(job, await stockSettings()));
+      await db.putJob(job);
+      syncSoon();
+      maybeAutoBackup();
+      go(`/done/${job.id}`, { replace: true });
+    } catch (e) {
+      toast(friendlyError(e));
+      finish.disabled = false;
+      finish.textContent = customer ? 'Next: engineer signs' : 'Finish job';
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Done + signed job
+// ---------------------------------------------------------------------------
+
+async function viewDone(id) {
+  const job = await db.getJob(id);
+  if (!job) { go('/', { replace: true }); return; }
+  render(`${bar({ brand: true })}
+    <main><div class="done">
+      <div class="tick">${ICON.tick}</div>
+      <h2>Job done.</h2>
+      <p>Signed by ${h(job.customerSignedName)} and ${h(job.engineerSignedName)}.</p>
+      <p>Ref ${h(job.ref)} · ${h(formatDateTime(job.completedAt))}</p>
+      <div class="stack">
+        <button class="btn go block" id="email">Email the report</button>
+        <button class="btn block" id="share">Share PDF</button>
+        <button class="btn block" data-go="/job/${h(job.id)}">View job</button>
+        <button class="btn primary block" id="home">Back to the list</button>
+      </div>
+    </div></main>`);
+  $('#email').onclick = () => emailFlow(job);
+  $('#share').onclick = () => shareReport(job);
+  $('#home').onclick = () => { sessionStorage.setItem('gj.tab', 'signed'); go('/', { replace: true }); };
+}
+
+async function viewSignedJob(job) {
+  const company = job.snapshot?.company || (await settings.company());
+  const client = job.snapshot?.client || (await getClient(job.clientId));
+  const sections = sectionsFor(client, 'job');
+  const values = job.values || {};
+  const urls = await blobUrls([...(job.photos || []).filter((p) => p.kind !== 'survey').map((p) => p.id), job.customerSignatureId, job.engineerSignatureId].filter(Boolean));
+  const strip = (kind) => {
+    const list = (job.photos || []).filter((p) => p.kind === kind);
+    return list.length ? `<dt>${kind === 'before' ? 'Before' : 'After'} photos</dt><dd><div class="thumbs">${list.map((p) => `<img src="${urls[p.id] || ''}" alt="${h(p.caption || kind)}">`).join('')}</div></dd>` : '';
+  };
+  const t = materialTotals(job.materials || [], company.vatRate);
+  const money = (n) => formatMoney(n, company.currency);
+  render(`${bar({ title: job.customerName || job.ref, back: '/' })}
+    <main>
+      <div class="card summary">
+        <h2>${h(job.jobTitle || 'Job')}</h2>
+        <dl>
+          <dt>Client</dt><dd>${h(client.name)}${job.clientRef ? ` · ${h(client.refLabel)} ${h(job.clientRef)}` : ''}</dd>
+          ${job.survey ? `<dt>Site survey</dt><dd><button class="link" style="padding:0" data-go="/survey/${h(job.id)}">${h(job.survey.ref)}${job.survey.completedAt ? `, ${h(formatDateTime(job.survey.completedAt))}` : ''}</button></dd>` : ''}
+          <dt>Customer</dt><dd>${h(job.customerName)}</dd>
+          <dt>Site address</dt><dd>${h(job.siteAddress || '—')}</dd>
+          ${job.customerPhone ? `<dt>Phone</dt><dd><a href="tel:${h(job.customerPhone)}">${h(job.customerPhone)}</a></dd>` : ''}
+          ${job.customerEmail ? `<dt>Email</dt><dd>${h(job.customerEmail)}</dd>` : ''}
+          <dt>Work carried out</dt><dd>${h(job.workDone)}</dd>
+          ${job.notes ? `<dt>Notes</dt><dd>${h(job.notes)}</dd>` : ''}
+          ${filledSections(sections, values).map((sec) => `<dt>${h(sec.title)}</dt><dd>${sec.fields.map((fd) => (fd.type === 'table'
+            ? `<strong>${h(fd.label)}</strong><br>${tableRows(fd, values[fd.id]).map((r) => h(r.filter(Boolean).join(' · '))).join('<br>')}`
+            : `<strong>${h(fd.label)}:</strong> ${h(displayValue(fd, values[fd.id], { money }))}`)).join('<br>')}</dd>`).join('')}
+          ${(job.materials || []).length ? `<dt>Materials</dt><dd>${job.materials.map((l) => `${h(l.qty)} ${h(l.unit || '')} ${h(l.name)} ${!client.showPrices ? '' : l.chargeable ? `· ${h(money(lineTotal(l)))}` : '· no charge'}`).join('<br>')}
+            ${client.showPrices && t.chargeableCount ? `<br><strong>Total ${h(money(t.gross))}${t.vatRate ? ' incl. VAT' : ''}</strong>` : ''}</dd>` : ''}
+          ${strip('before')}${strip('after')}
+          <dt>Customer signature</dt><dd>${h(job.customerSignedName)}, ${h(formatDateTime(job.customerSignedAt))}${job.customerSatisfied ? ' · satisfied' : ''}${job.termsAccepted ? ' · accepted terms' : ''}
+            <br><img class="sig" src="${urls[job.customerSignatureId] || ''}" alt="Customer signature"></dd>
+          <dt>Engineer signature</dt><dd>${h(job.engineerSignedName)}, ${h(formatDateTime(job.engineerSignedAt))}
+            <br><img class="sig" src="${urls[job.engineerSignatureId] || ''}" alt="Engineer signature"></dd>
+          <dt>Emailed</dt><dd>${job.emails?.length ? job.emails.map((e) => `${h(formatDateTime(e.at))} to ${h(e.to.join(', '))}${e.method === 'smtp' ? '' : ' (email app)'}`).join('<br>') : 'Not yet'}</dd>
+          <dt>Reference</dt><dd>${h(job.ref)}</dd>
+        </dl>
+      </div>
+      <div class="stack" style="margin-top:0">
+        <button class="btn block" id="share">Share PDF</button>
+        <button class="btn block" id="save">Save PDF to…</button>
+      </div>
+      <p style="text-align:center;margin-top:18px"><button class="link" id="del" style="color:var(--red)">Delete this job (admin)</button></p>
+    </main>
+    <div class="actions"><div class="fab-row"><button class="btn go" id="email">Email the report</button></div></div>`);
+  $('#email').onclick = () => emailFlow(job);
+  $('#share').onclick = () => shareReport(job);
+  $('#save').onclick = () => savePdfAs(job);
+  $('#del').onclick = async () => {
+    if (!(await requireAdmin('Enter the admin PIN to delete a signed job.'))) return;
+    if (!(await ask({ title: 'Delete this signed job?', text: 'The report, photos and signatures are removed from this device. Stock used is not put back.', ok: 'Delete job', danger: true }))) return;
+    await db.deleteJob(job.id);
+    go('/', { replace: true });
+  };
+}
+
+// ---------------------------------------------------------------------------
+
+async function start() {
+  requestPersistentStorage();
+  watchKeyboard();
+  window.addEventListener('hashchange', route);
+  // Turning a tablet between portrait and landscape switches layouts.
+  window.matchMedia('(min-width: 900px)').addEventListener('change', () => route());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeAutoBackup(); });
+  await route();
+  hideSplash();
+  startAutoSync();
+  // When other devices' stock changes arrive, refresh stock-related screens.
+  onSyncChange(() => {
+    const [, v = '', page = ''] = location.hash.slice(1).split('/');
+    const stockScreen = v === 'van' || (v === 'admin' && ['materials', 'requests'].includes(page));
+    if (stockScreen && document.getElementById('modal').hidden) route();
+  });
+  setTimeout(() => maybeAutoBackup(), 4000);
+}
+
+start();
