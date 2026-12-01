@@ -4,7 +4,7 @@ import { encodeBackup, decodeBackup, collectSnapshot, applyRestore, describeBack
 import { hashPin, checkPin, isValidPin } from '../www/js/pin.js';
 
 function fakeDb(init = {}) {
-  const s = { jobs: new Map(), blobs: new Map(), materials: new Map(), movements: new Map(), expenses: new Map(), requests: new Map(), events: new Map(), tools: new Map(), customers: new Map(), contracts: new Map(), jobsums: new Map(), kv: new Map() };
+  const s = { jobs: new Map(), blobs: new Map(), materials: new Map(), movements: new Map(), expenses: new Map(), requests: new Map(), events: new Map(), tools: new Map(), customers: new Map(), contracts: new Map(), jobsums: new Map(), reviews: new Map(), kv: new Map() };
   for (const [store, recs] of Object.entries(init)) {
     if (store === 'kv') Object.entries(recs).forEach(([k, v]) => s.kv.set(k, v));
     else recs.forEach((r) => s[store].set(r.id, r));

@@ -6,7 +6,8 @@ import { pickCustomer, saveCustomerFromJob, viewCustomers, viewCustomer } from '
 import { viewVisits, viewContract, visitSigned, scheduleReminders, listenForReminderTaps } from './views-visits.js';
 import { dueCount } from './contracts.js';
 import { shareJobSummary, removeJobSummary } from './hq.js';
-import { hqStatus } from './stock-service.js';
+import { hqStatus, reviewQueue } from './stock-service.js';
+import { reviewPanel, afterFinished, canEditForReview } from './views-review.js';
 import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
 import { formatDateTime } from './report.js';
@@ -76,17 +77,18 @@ async function routeOnce() {
   // Tablets and PCs: list on the left, the chosen item on the right.
   if (isWide()) {
     if (view === '' || view === 'job' || view === 'survey') {
-      return split(() => viewList({ selected: id }), id ? () => (view === 'survey' ? viewSurvey(id) : viewJob(id)) : () => placeholder('Choose a survey or job from the list, or start a new site survey.'));
+      return split(() => viewList({ selected: id }), id ? () => (view === 'survey' ? viewSurvey(id, sub) : viewJob(id, sub)) : () => placeholder('Choose a survey or job from the list, or start a new site survey.'));
     }
     if (view === 'expenses' || view === 'expense') {
       return split(() => viewExpenses({ selected: id }), id ? () => viewExpense(id) : () => placeholder('Choose a receipt, or add a new one.'));
     }
   }
   switch (view) {
-    case 'survey': return viewSurvey(id);
+    case 'survey': return viewSurvey(id, sub);
     case 'ssign': return viewSurveySign(id, sub || 'contact');
     case 'sdone': return viewSurveyDone(id);
-    case 'job': return viewJob(id);
+    case 'job': return viewJob(id, sub);
+    case 'reviews': sessionStorage.setItem('gj.tab', 'review'); return viewList();
     case 'sign': return viewSign(id, sub || 'customer');
     case 'done': return viewDone(id);
     case 'van': return viewVan();
@@ -153,6 +155,7 @@ async function viewList({ selected = '' } = {}) {
         <button role="tab" data-tab="surveys" aria-selected="${tab === 'surveys'}">Surveys <span id="c-surveys"></span></button>
         <button role="tab" data-tab="todo" aria-selected="${tab === 'todo'}">Jobs <span id="c-todo"></span></button>
         <button role="tab" data-tab="signed" aria-selected="${tab === 'signed'}">Signed <span id="c-signed"></span></button>
+        ${hqDevice ? `<button role="tab" data-tab="review" aria-selected="${tab === 'review'}">For review <span id="c-review"></span></button>` : ''}
       </div>
       <input class="search" id="q" type="search" placeholder="Search customer, address, client or ref" value="${h(query)}">
       <div id="list"></div>
@@ -165,8 +168,25 @@ async function viewList({ selected = '' } = {}) {
     for (const j of jobs) by[tabOf(j)].push(j);
     by.signed.sort((a, b) => (b.customerSignedAt || '').localeCompare(a.customerSignedAt || ''));
     for (const k of Object.keys(by)) $(`#c-${k}`).textContent = by[k].length ? `(${by[k].length})` : '';
-    const current = sessionStorage.getItem('gj.tab') || 'surveys';
+    const queue = hqDevice ? await reviewQueue() : [];
+    if (!$('#list')) return; // left the list meanwhile
+    if ($('#c-review')) $('#c-review').textContent = queue.length ? `(${queue.length})` : '';
+    let current = sessionStorage.getItem('gj.tab') || 'surveys';
+    if (current === 'review' && !hqDevice) current = 'surveys';
     const q = ($('#q')?.value || '').trim().toLowerCase();
+    if (current === 'review') {
+      const list = queue.filter((r) => !q || [r.customerName, r.site, r.ref, r.engineerName, r.clientName].some((v) => (v || '').toLowerCase().includes(q)));
+      $('#list').innerHTML = list.length ? list.map((r) => {
+        const inner = `<div class="who">${h(r.customerName || r.site || 'Report')}</div>
+          <div class="client">${h(r.clientName || '')}</div>
+          <div class="what">${h(r.kind === 'survey' ? 'Survey report' : 'Job report')}${r.site ? ` · ${h(r.site)}` : ''}</div>
+          <div class="meta"><span>${h(r.ref)}</span><span>${h(r.engineerName)}</span><span>${h(formatDateTime(r.sentAt))}</span>
+          <span class="state">${r.here ? 'For review' : 'On its way: arrives at the next sync'}</span></div>`;
+        return r.here ? `<button class="docket review" data-go="/${r.kind === 'survey' ? 'survey' : 'job'}/${h(r.jobId)}">${inner}</button>` : `<div class="docket review waiting">${inner}</div>`;
+      }).join('') : `<div class="empty"><strong>Nothing to review</strong>${q ? `Nothing matches “${h(q)}”.` : 'Surveys and signed jobs from engineers appear here before they go to the customer or client.'}</div>`;
+      $$('[data-go]', $('#list')).forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+      return;
+    }
     const list = (by[current] || []).filter((j) => !q || [j.customerName, j.siteAddress, j.jobTitle, j.ref, j.survey?.ref, j.clientRef, clientName(j.clientId)]
       .some((v) => (v || '').toLowerCase().includes(q)));
     const el = $('#list');
@@ -215,11 +235,12 @@ async function viewList({ selected = '' } = {}) {
 // Job editor
 // ---------------------------------------------------------------------------
 
-async function viewJob(id) {
+async function viewJob(id, sub = '') {
   const job = await db.getJob(id);
   if (!job) { go('/', { replace: true }); return; }
   if (job.stage === 'survey') { go(`/survey/${id}`, { replace: true }); return; }
-  if (job.status === 'signed') return viewSignedJob(job);
+  const reviewing = job.status === 'signed' && sub === 'edit' && (await canEditForReview(job, 'job'));
+  if (job.status === 'signed' && !reviewing) return viewSignedJob(job);
   job.materials = job.materials || [];
   job.values = job.values || {};
   const [engineers, company, client] = await Promise.all([settings.engineers(), settings.company(), getClient(job.clientId)]);
@@ -233,7 +254,8 @@ async function viewJob(id) {
     </label>${hint ? `<p class="hint">${h(hint)}</p>` : ''}`;
 
   const sv = job.survey;
-  render(`${bar({ title: job.customerName || 'New job', back: '/' })}
+  render(`${bar({ title: reviewing ? `Review: ${job.customerName || job.ref}` : job.customerName || 'New job', back: reviewing ? `/job/${job.id}` : '/' })}
+    ${reviewing ? '<div class="sync waiting" style="margin:0"><span>You’re changing a signed job for review. The customer’s signature stays. The report will say it was reviewed by HQ. Stock isn’t changed.</span></div>' : ''}
     <main class="cols"><div class="col">
       <form id="f" autocomplete="off">
         <div class="card">
@@ -276,9 +298,10 @@ async function viewJob(id) {
       <p style="text-align:center"><button class="link" id="del" style="color:var(--red)">Delete this job</button></p>
     </div></main>
     ${PHOTO_INPUTS}
-    <div class="actions"><div class="fab-row"><button class="btn go" id="sign">Get sign-off</button></div></div>`);
+    <div class="actions"><div class="fab-row"><button class="btn go" id="sign">${reviewing ? 'Done editing' : 'Get sign-off'}</button></div></div>`);
 
   const pane = root;
+  if (reviewing) $('#del').hidden = true;
   if (!job.engineerId && engineers[0]) { job.engineerId = engineers[0].id; job.engineerName = engineers[0].name; }
 
   let saveTimer;
@@ -467,6 +490,7 @@ async function viewJob(id) {
   $('#sign').onclick = async () => {
     clearTimeout(saveTimer);
     await save();
+    if (reviewing) { toast('Changes saved'); go(`/job/${job.id}`); return; }
     if (!job.customerName.trim()) { toast('Add the customer’s name first.'); $('[name=customerName]').focus(); return; }
     if (client.refRequired && !String(job.clientRef || '').trim()) { toast(`Add the ${client.refLabel} first.`); $('[name=clientRef]').focus(); return; }
     if (!job.workDone.trim()) { toast('Describe the work carried out first.'); $('[name=workDone]').focus(); return; }
@@ -582,6 +606,7 @@ async function viewSign(id, who) {
       saveCustomerFromJob(job).catch(() => {});
       visitSigned(job).catch(() => {});
       shareJobSummary(job);
+      await afterFinished(job, 'job').catch(() => {});
       go(`/done/${job.id}`, { replace: true });
     } catch (e) {
       toast(friendlyError(e));
@@ -598,21 +623,25 @@ async function viewSign(id, who) {
 async function viewDone(id) {
   const job = await db.getJob(id);
   if (!job) { go('/', { replace: true }); return; }
+  const rv = await reviewPanel(job, 'job');
   render(`${bar({ brand: true })}
     <main><div class="done">
       <div class="tick">${ICON.tick}</div>
       <h2>Job done.</h2>
       <p>Signed by ${h(job.customerSignedName)} and ${h(job.engineerSignedName)}.</p>
       <p>Ref ${h(job.ref)} · ${h(formatDateTime(job.completedAt))}</p>
+      ${rv.canSend ? '' : rv.html}
       <div class="stack">
-        <button class="btn go block" id="email">Email the report</button>
-        <button class="btn block" id="share">Share PDF</button>
+        ${rv.canSend ? `<button class="btn go block" id="email">Email the report</button>
+        <button class="btn block" id="share">Share PDF</button>` : ''}
         <button class="btn block" data-go="/job/${h(job.id)}">View job</button>
         <button class="btn primary block" id="home">Back to the list</button>
       </div>
     </div></main>`);
-  $('#email').onclick = () => emailFlow(job);
-  $('#share').onclick = () => shareReport(job);
+  if (rv.canSend) {
+    $('#email').onclick = () => emailFlow(job);
+    $('#share').onclick = () => shareReport(job);
+  } else rv.wire();
   $('#home').onclick = () => { sessionStorage.setItem('gj.tab', 'signed'); go('/', { replace: true }); };
 }
 
@@ -629,8 +658,10 @@ async function viewSignedJob(job) {
   const t = materialTotals(job.materials || [], company.vatRate);
   const money = (n) => formatMoney(n, company.currency);
   const cloudCfg = await settings.reportCloud();
+  const rv = await reviewPanel(job, 'job');
   render(`${bar({ title: job.customerName || job.ref, back: '/' })}
     <main>
+      ${rv.html}
       ${job.archivedAt ? `<div class="sync"><span>Archived ${h(formatDateTime(job.archivedAt))}: ${h(job.archivedPhotos || 'the')} photo${job.archivedPhotos === 1 ? ' was' : 's were'} removed from this device. The full PDF${job.survey ? 's are' : ' is'} in ${h(cloudCfg.provider || 'the cloud folder')}. PDFs made here now have no photos.</span></div>` : ''}
       <div class="card summary">
         <h2>${h(job.jobTitle || 'Job')}</h2>
@@ -653,21 +684,22 @@ async function viewSignedJob(job) {
             <br><img class="sig" src="${urls[job.customerSignatureId] || ''}" alt="Customer signature"></dd>
           <dt>Engineer signature</dt><dd>${h(job.engineerSignedName)}, ${h(formatDateTime(job.engineerSignedAt))}
             <br><img class="sig" src="${urls[job.engineerSignatureId] || ''}" alt="Engineer signature"></dd>
-          <dt>Emailed</dt><dd>${job.emails?.length ? job.emails.map((e) => `${h(formatDateTime(e.at))} to ${h(e.to.join(', '))}${e.method === 'smtp' ? '' : ' (email app)'}`).join('<br>') : 'Not yet'}</dd>
+          ${rv.canSend || job.emails?.length ? `<dt>Emailed</dt><dd>${job.emails?.length ? job.emails.map((e) => `${h(formatDateTime(e.at))} to ${h(e.to.join(', '))}${e.method === 'smtp' ? '' : ' (email app)'}`).join('<br>') : 'Not yet'}</dd>` : ''}
           <dt>Reference</dt><dd>${h(job.ref)}</dd>
         </dl>
       </div>
       <div class="stack" style="margin-top:0">
-        <button class="btn block" id="share">Share PDF</button>
-        <button class="btn block" id="save">Save PDF to…</button>
+        ${rv.canSend ? `<button class="btn block" id="share">Share PDF</button>
+        <button class="btn block" id="save">Save PDF to…</button>` : ''}
         ${await cloudButton(job, 'job')}
       </div>
       <p style="text-align:center;margin-top:18px"><button class="link" id="del" style="color:var(--red)">Delete this job (admin)</button></p>
     </main>
-    <div class="actions"><div class="fab-row"><button class="btn go" id="email">Email the report</button></div></div>`);
-  $('#email').onclick = () => emailFlow(job);
-  $('#share').onclick = () => shareReport(job);
-  $('#save').onclick = () => savePdfAs(job);
+    ${rv.canSend && !rv.active ? '<div class="actions"><div class="fab-row"><button class="btn go" id="email">Email the report</button></div></div>' : ''}`);
+  rv.wire();
+  $('#email')?.addEventListener('click', () => emailFlow(job));
+  $('#share')?.addEventListener('click', () => shareReport(job));
+  $('#save')?.addEventListener('click', () => savePdfAs(job));
   wireCloudButton(job, 'job');
   $('#del').onclick = async () => {
     if (!(await requireAdmin('Enter the admin PIN to delete a signed job.'))) return;
@@ -722,7 +754,7 @@ async function start() {
   onSyncChange(() => {
     scheduleReminders();
     const [, v = '', page = ''] = location.hash.slice(1).split('/');
-    const stockScreen = v === 'van' || v === 'tools' || v === 'visits' || v === 'customers' || (v === 'admin' && ['materials', 'requests', 'tools', 'hq'].includes(page));
+    const stockScreen = v === '' || v === 'reviews' || v === 'van' || v === 'tools' || v === 'visits' || v === 'customers' || (v === 'admin' && ['materials', 'requests', 'tools', 'hq'].includes(page));
     if (stockScreen && document.getElementById('modal').hidden) route();
   });
   setTimeout(() => maybeAutoBackup(), 4000);

@@ -38,7 +38,7 @@ export function cleanEvents(events) {
       ok = str(d.id) && (d.items === undefined || Array.isArray(d.items));
     } else if (ok && e.type === 'endorse') {
       ok = Array.isArray(d.ids) && d.ids.length <= 100000 && d.ids.every((x) => str(x, 300));
-    } else if (ok && (e.type === 'tool' || e.type === 'customer' || e.type === 'contract' || e.type === 'jobsum')) {
+    } else if (ok && (e.type === 'tool' || e.type === 'customer' || e.type === 'contract' || e.type === 'jobsum' || e.type === 'review')) {
       ok = str(d.id) && (d.name === undefined || d.name === '' || str(d.name, 500)) && JSON.stringify(d).length < 100000;
     } else ok = false;
     if (ok) good.push(e); else dropped++;
@@ -149,6 +149,8 @@ export function needsHq(e, prev = null) {
       return !(d.reason === 'job' && Number(d.delta) < 0 && d.jobId);
     case 'request':
       return !['requested', 'cancelled'].includes(d.status);
+    case 'review': // anyone can hand a report to HQ; only HQ can say it was reviewed
+      return d.status !== 'waiting';
     case 'tool': {
       if (d.deleted || !prev) return true;
       if (d.holder !== prev.holder && d.holder !== 'warehouse') return true;

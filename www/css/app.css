@@ -592,3 +592,11 @@ table.mini th:not(:first-child), table.mini td:not(:first-child) { text-align: r
 .draw-tools .mk { display: inline-block; width: 18px; height: 18px; flex: none; }
 .draw-tools .mk.mh { background: #E53935; border: 2px solid #111; }
 .draw-tools .mk.dmg { background: #FFD400; clip-path: polygon(50% 0, 60% 32%, 92% 18%, 72% 48%, 100% 62%, 66% 68%, 74% 100%, 50% 76%, 24% 98%, 32% 66%, 0 58%, 28% 44%, 10% 14%, 40% 30%); }
+
+/* HQ review */
+.review-card { border-left: 5px solid var(--amber, #F2A900); }
+.review-card.ok { border-left-color: #2E7D32; }
+.review-card h2 { margin-top: 0; }
+.docket.review::before { background: var(--amber, #F2A900); }
+.docket.review.waiting { opacity: .6; }
+.review-mark { color: #2E7D32; font-weight: 650; }

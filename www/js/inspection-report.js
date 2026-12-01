@@ -509,6 +509,11 @@ export function buildInspectionReport(job, assets) {
       y += 56;
     }
   }
+  if (job.reviewed?.survey?.by) {
+    ensure(20);
+    doc.text(M, y + 4, `Reviewed by HQ: ${job.reviewed.survey.by}, ${dotDate(job.reviewed.survey.at)}`, { size: 9, color: modern ? GREY : INK });
+    y += 20;
+  }
 
   // ---------------------------------------------------------------- estimate
   const est = estimateTotals(sv.estimate?.items || []);

@@ -6,7 +6,7 @@ import { settings, formatMoney } from './settings.js';
 import { formatDateTime } from './report.js';
 import { helpButton } from './views-help.js';
 import { isLowStock } from './materials.js';
-import { stockLevels, syncConfigured, syncSettings, syncAlerts, hqStatus, runSync } from './stock-service.js';
+import { stockLevels, syncConfigured, syncSettings, syncAlerts, hqStatus, runSync, reviewQueue } from './stock-service.js';
 import { toolWarnings, TOOL_STATUS, holderName } from './tools.js';
 import { dueState, dueText, sortByDue } from './contracts.js';
 import { dashboardFigures, ageDays } from './hq.js';
@@ -29,6 +29,7 @@ export async function viewHq() {
   ]);
   const money = (n) => formatMoney(n, company.currency);
   const f = dashboardFigures(sums, now);
+  const forReview = await reviewQueue();
   const local = new Set(localJobs.map((j) => j.id));
   const visits = sortByDue(contracts).filter((c) => ['overdue', 'today', 'soon'].includes(dueState(c, now)));
   const overdueVisits = visits.filter((c) => dueState(c, now) === 'overdue').length;
@@ -57,6 +58,7 @@ export async function viewHq() {
         ${tile(f.signedToday.length, 'Signed today', '#today')}
         ${tile(f.open.length, 'In progress', '#open')}
         ${tile(visits.length, overdueVisits ? `Visits due (${overdueVisits} late)` : 'Visits due this week', '/visits', overdueVisits ? 'warn' : '')}
+        ${tile(forReview.length, 'Reports for review', '/reviews', forReview.length ? 'warn' : '')}
         ${tile(waiting.length, 'Van requests', '/admin/requests', waiting.length ? 'warn' : '')}
         ${tile(low.length, 'Low on stock', '/admin/materials', low.length ? 'warn' : '')}
         ${tile(toolWarn.length, 'Tools to check', '/admin/tools', toolWarn.length ? 'warn' : '')}

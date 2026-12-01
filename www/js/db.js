@@ -11,13 +11,14 @@
 //   customers  customers and their sites
 //   contracts  repeat visits (e.g. a bait station check every 6 weeks)
 //   jobsums    one-line summary of every device's jobs, for the HQ dashboard
+//   reviews    reports waiting for, or done by, HQ review (shared)
 //   kv         settings: company, terms, smtp, backup, engineers, fields, pin…
 
 const DB_NAME = 'grandjob-sanidrain';
-const DB_VERSION = 7; // 7: invoicing removed
-export const STORES = ['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'jobsums', 'kv'];
+const DB_VERSION = 8; // 7: invoicing removed; 8: HQ review of reports
+export const STORES = ['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'jobsums', 'reviews', 'kv'];
 /** Records shared through stock sync, newest edit wins: event type → store. */
-export const SHARED = { tool: 'tools', customer: 'customers', contract: 'contracts', jobsum: 'jobsums' };
+export const SHARED = { tool: 'tools', customer: 'customers', contract: 'contracts', jobsum: 'jobsums', review: 'reviews' };
 let dbPromise = null;
 
 function open() {
@@ -41,7 +42,7 @@ function open() {
       if (!db.objectStoreNames.contains('events')) {
         db.createObjectStore('events', { keyPath: 'id' }).createIndex('deviceId', 'deviceId');
       }
-      for (const st of ['tools', 'customers', 'contracts', 'jobsums']) if (!db.objectStoreNames.contains(st)) db.createObjectStore(st, { keyPath: 'id' });
+      for (const st of ['tools', 'customers', 'contracts', 'jobsums', 'reviews']) if (!db.objectStoreNames.contains(st)) db.createObjectStore(st, { keyPath: 'id' });
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
       // Invoicing was taken out of the app: drop its records and settings.
       if (db.objectStoreNames.contains('invoices')) db.deleteObjectStore('invoices');

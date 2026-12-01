@@ -204,6 +204,9 @@ let again = false;
 
 /** Sync now. Safe to call often: rounds never overlap. */
 export function runSync({ quiet = false } = {}) {
+  // Tapping Sync while a round is under way: wait for it, then do a fresh one,
+  // so changes made on other devices just now are picked up.
+  if (running && !quiet) return running.catch(() => {}).then(() => runSync({ quiet }));
   if (running) { again = true; return running; }
   running = (async () => {
     const s = await syncSettings();
@@ -235,6 +238,11 @@ export function runSync({ quiet = false } = {}) {
         endorsed: () => endorsedIds(),
       });
       await addAlerts(result.alerts);
+      try {
+        const rv = await reviewRound(adapterFor(s));
+        await addAlerts(rv.alerts);
+        Object.assign(result, { reviewsSent: rv.sent, reviewsIn: rv.got });
+      } catch (e) { result.problems.push(`Reports for review: ${e.message || e}`); }
       await saveSyncSettings({
         lastSyncAt: new Date().toISOString(), lastError: result.problems.length ? result.problems.join('; ') : null,
         lastResult: { imported: result.imported, devices: result.devices },
@@ -271,4 +279,152 @@ export function startAutoSync() {
   }, 5 * 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') runSync({ quiet: true }); });
   window.addEventListener('online', () => runSync({ quiet: true }));
+}
+
+// ---------------------------------------------------------------- HQ review of reports
+
+import {
+  REVIEW_SUFFIX, KINDS, reviewId, reviewFileName, reviewRecord, buildPackage, readPackage, doneMarker, mergeIncoming,
+  blobToB64, b64ToBlob,
+} from './review.js';
+import { signEvent, verifyEvent } from './stock-sync.js';
+
+/** Reports from this device go to HQ first: there is an HQ device in the folder, and this isn't one. */
+export async function reviewNeeded() {
+  const [s, hq] = await Promise.all([syncSettings(), hqStatus()]);
+  return syncConfigured(s) && !hq.me && hq.hqDevices.length > 0;
+}
+
+export const getReview = (jobId, kind) => db.getRec('reviews', reviewId(jobId, kind)).catch(() => null);
+
+/** Engineer: hand a finished survey or signed job to HQ. Sent at the next sync. */
+export async function sendForReview(job, kind) {
+  const me = await deviceInfo();
+  const prev = await getReview(job.id, kind);
+  const { allClients } = await import('./clients.js');
+  const clientName = (await allClients()).find((c) => c.id === job.clientId)?.name || '';
+  await db.putShared('review', reviewRecord(job, kind, { status: 'waiting', deviceId: me.id, clientName, prev: prev?.status === 'waiting' ? prev : null }));
+  const out = (await db.get('reviewOutbox')) || [];
+  if (!out.some((o) => o.jobId === job.id && o.kind === kind)) out.push({ jobId: job.id, kind });
+  await db.set('reviewOutbox', out);
+  syncSoon(500);
+}
+
+/** HQ: mark a report as reviewed (and emailed, if it was). The engineer's package is cleared from the folder. */
+export async function finishReview(job, kind, { emailed = false } = {}) {
+  const hq = await hqStatus();
+  const prev = await getReview(job.id, kind);
+  const mark = { by: hq.name || 'HQ', at: new Date().toISOString() };
+  job.reviewed = { ...(job.reviewed || {}), [kind]: mark };
+  await db.putJob(job);
+  await db.putShared('review', { ...(prev || reviewRecord(job, kind)), status: emailed ? 'sent' : 'approved', reviewedBy: mark.by, reviewedAt: mark.at });
+  const clear = (await db.get('reviewClear')) || [];
+  if (!clear.some((c) => c.jobId === job.id && c.kind === kind)) clear.push({ jobId: job.id, kind });
+  await db.set('reviewClear', clear);
+  syncSoon(500);
+}
+
+/** HQ: put the reviewed mark on before the PDF is made (it is printed on the report). */
+export async function markReviewed(job, kind) {
+  const hq = await hqStatus();
+  job.reviewed = { ...(job.reviewed || {}), [kind]: { by: hq.name || 'HQ', at: new Date().toISOString() } };
+  await db.putJob(job);
+}
+
+/** Reports waiting for this HQ device, newest first. */
+export async function reviewQueue() {
+  const recs = await db.all('reviews').catch(() => []);
+  const jobs = new Map((await db.allJobs()).map((j) => [j.id, j]));
+  return recs.filter((r) => r.status === 'waiting' && !r.deleted)
+    .map((r) => ({ ...r, here: jobs.has(r.jobId) && (!!jobs.get(r.jobId).reviewIn?.[r.kind]) }))
+    .sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || ''));
+}
+
+async function pushOutbox(adapter, key, me) {
+  const out = (await db.get('reviewOutbox')) || [];
+  const left = [];
+  let sent = 0;
+  let problem = null;
+  for (const o of out) {
+    const job = await db.getJob(o.jobId);
+    if (!job) continue;
+    try {
+      const blobs = await Promise.all((await db.blobsForJob(job.id)).filter((b) => b.blob).map(async (b) => ({
+        id: b.id, jobId: b.jobId, kind: b.kind, type: b.blob.type || 'image/jpeg', data: await blobToB64(b.blob),
+      })));
+      const pkg = await signEvent(buildPackage({ job, kind: o.kind, blobs, deviceId: me.id, deviceName: me.name || '' }), key.privateKey);
+      await adapter.write(reviewFileName(job.id, o.kind), JSON.stringify(pkg));
+      job.reviewSent = { ...(job.reviewSent || {}), [o.kind]: pkg.sentAt };
+      await db.putRec('jobs', job);
+      sent++;
+    } catch (e) {
+      left.push(o);
+      problem = e;
+    }
+  }
+  await db.set('reviewOutbox', left);
+  if (problem) throw problem; // the rest goes at the next sync
+  return sent;
+}
+
+async function clearDone(adapter, files, by) {
+  const clear = (await db.get('reviewClear')) || [];
+  const left = [];
+  for (const c of clear) {
+    const name = reviewFileName(c.jobId, c.kind);
+    if (!files.some((x) => x.name === name)) continue;
+    try { await adapter.write(name, JSON.stringify(doneMarker({ id: reviewId(c.jobId, c.kind), jobId: c.jobId, kind: c.kind }, by))); } catch { left.push(c); }
+  }
+  await db.set('reviewClear', left);
+}
+
+/** HQ: bring in packages from engineers' devices. */
+async function pullInbox(adapter, files, trust) {
+  const seen = (await db.get('reviewSeen')) || {};
+  const alerts = [];
+  let got = 0;
+  const list = files.filter((f) => f.name.endsWith(REVIEW_SUFFIX) && seen[f.name] !== String(f.modified || ''))
+    .sort((a, b) => Number(b.name.endsWith(`-survey${REVIEW_SUFFIX}`)) - Number(a.name.endsWith(`-survey${REVIEW_SUFFIX}`))); // surveys first
+  for (const f of list) {
+    let pkg;
+    try { pkg = readPackage(await adapter.read(f)); } catch { continue; } // try again next round
+    seen[f.name] = String(f.modified || '');
+    if (!pkg || pkg.done) continue;
+    if (f.name !== reviewFileName(pkg.jobId, pkg.kind)) continue;
+    const t = trust[pkg.deviceId];
+    if (!t?.jwk || t.blocked || !(await verifyEvent(pkg, t.jwk))) {
+      alerts.push(`A ${pkg.kind} report for review in ${f.name} isn’t signed by a known device. It was ignored.`);
+      continue;
+    }
+    const local = await db.getJob(pkg.jobId);
+    if (local?.reviewIn?.[pkg.kind] === pkg.sentAt) continue;
+    if (local && !local.reviewIn) { // never let a package replace a job made on this device
+      alerts.push(`A report for review from ${t.name || 'a device'} has the same id as a job made on this device. It was ignored.`);
+      continue;
+    }
+    for (const b of pkg.blobs) {
+      const had = await db.getBlob(b.id);
+      if (had && had.jobId !== pkg.jobId) continue; // another job's photo: leave it alone
+      await db.putBlob({ id: b.id, jobId: b.jobId, kind: b.kind, blob: b64ToBlob(b.data, b.type) });
+    }
+    const merged = mergeIncoming(local, pkg.record, pkg.kind);
+    merged.reviewIn = { ...(local?.reviewIn || {}), [pkg.kind]: pkg.sentAt };
+    merged.reviewFrom = { ...(local?.reviewFrom || {}), [pkg.kind]: { device: t.name || pkg.deviceName || '', at: pkg.sentAt } };
+    await db.putRec('jobs', merged);
+    got++;
+  }
+  await db.set('reviewSeen', seen);
+  return { got, alerts };
+}
+
+/** One review round, after the stock sync (so new devices' keys are known). */
+async function reviewRound(adapter) {
+  const [me, hq, key, trust] = await Promise.all([deviceInfo(), hqStatus(), deviceKey(), db.get('syncTrust')]);
+  const sent = await pushOutbox(adapter, key, me);
+  if (!hq.me) return { sent, got: 0, alerts: [] };
+  const files = await adapter.list();
+  await clearDone(adapter, files, hq.name);
+  const r = await pullInbox(adapter, files, trust || {});
+  if (r.got) window.dispatchEvent?.(new Event('gj:changed'));
+  return { sent, ...r };
 }

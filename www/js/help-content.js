@@ -316,11 +316,24 @@ The operations director can be HQ on a **phone and a PC** at the same time. Make
 
 The first time a device becomes HQ, it vouches for the HQ-type changes other devices made before there was an HQ device, so every device keeps the same stock history.
 
+## Reports for review
+
+When there's an HQ device in the shared stock folder, engineers' surveys and signed jobs go to **HQ first**, not straight to the customer or client company.
+
+- **Engineer:** finish the survey or sign off the job as usual. It goes to HQ by itself at the next sync, with its photos, drawings and signatures. The engineer's phone shows **HQ review: Waiting for HQ review**, then **Reviewed by …** once HQ has dealt with it. Email and Share aren't shown on the engineer's phone. If HQ says a report hasn't arrived, tap **Send it again**.
+- **HQ:** the home screen has a **For review** tab, and the dashboard has a **Reports for review** tile. Open a report, then:
+  - **Edit the survey** or **Edit the job** to change wording, findings, materials, photos or the drawing. Tap **Done editing** when finished. The signatures stay as they are. Stock isn't changed by HQ's edits.
+  - **Approve and email** opens the usual email screen. The report is sent from HQ.
+  - **Approve without emailing** marks it as reviewed, for example when it goes to the client another way. Share PDF and Save PDF are there too.
+- The report then says **Reviewed by HQ: name, date** under the signatures.
+
+A report is checked when it arrives: it must be signed by the engineer's device key, so one changed on the way, or made up, is ignored and listed under **Security**. Review on one HQ device. If the operations director has a phone and a PC, both see the report, and once one approves it, it leaves the list on the other. After HQ approves it, the photos are cleared from the shared folder.
+
 ## The HQ dashboard
 
 **Settings → HQ dashboard** (or the **HQ** button on the home screen of an HQ device) shows on one screen:
 
-- **Tiles:** signed today, in progress, repeat visits due, van requests waiting, low stock, tools to check and security warnings. Tap one to go there.
+- **Tiles:** signed today, in progress, repeat visits due, reports for review, van requests waiting, low stock, tools to check and security warnings. Tap one to go there.
 - **Today:** every engineer's surveys and jobs signed or started today, with the value.
 - **Last 14 days:** jobs signed per day, and a table per engineer.
 - **In progress:** open surveys and jobs, oldest first.

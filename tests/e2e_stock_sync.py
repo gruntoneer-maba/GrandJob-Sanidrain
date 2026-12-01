@@ -1,6 +1,6 @@
 """Two devices (HQ PC + engineer) sharing stock through one synced folder.
 Needs tests/out/e2e.gjbackup from e2e_app.py."""
-import os, sys, json, re
+import os, sys, json, re, base64, subprocess
 from playwright.sync_api import sync_playwright, expect
 from licence_helper import use_test_key, activate
 
@@ -69,6 +69,7 @@ def device(browser, width, height):
     return page
 
 def sync_now(page):
+    page.evaluate("document.getElementById('toast').textContent = ''")  # don't match an old message
     page.click('#syncNow')
     expect(page.locator('#toast')).to_have_text(re.compile(r'Synced: \d+ new change|Stock is up to date'), timeout=10000)
 
@@ -176,6 +177,9 @@ with sync_playwright() as p:
         if who == 'customer':
             expect(eng.locator('.sign-intro')).to_have_text('Engineer sign-off')
     expect(eng.locator('text=Job done.')).to_be_visible()
+    # Reports go to HQ: no emailing from the engineer's phone
+    expect(eng.locator('#reviewCard')).to_contain_text('HQ review')
+    assert eng.locator('#email').count() == 0
     eng.goto(APP + '#/van')
     sync_now(eng)
     expect(eng.locator('.line', has_text='RatStop non-return valve 150mm')).to_contain_text('2 each')
@@ -189,11 +193,64 @@ with sync_playwright() as p:
     txt = table.inner_text()
     assert 'Warehouse / HQ\n11 each' in txt and 'Ciara Walsh’s van\n2 each' in txt and 'Total\n13 each' in txt, txt
     hq.screenshot(path=os.path.join(SHOTS, '54-hq-locations.png'), full_page=True)
-    assert len(FOLDER) == 2, list(FOLDER)
+    assert len([n for n in FOLDER if n.endswith('.gjsync.json')]) == 2, list(FOLDER)
+    assert len([n for n in FOLDER if n.endswith('.gjreview.json')]) == 2, list(FOLDER)
     print('HQ totals OK: warehouse 11, Ciara van 2, total 13')
 
+    # ---------- HQ review: the survey and the job came in for review
+    hq.goto(APP + '#/reviews')
+    expect(hq.locator('[data-tab=review]')).to_contain_text('(2)')
+    expect(hq.locator('#list .docket')).to_have_count(2)
+    expect(hq.locator('#list')).to_contain_text('Aoife Kelly')
+    hq.screenshot(path=os.path.join(SHOTS, '57-for-review.png'), full_page=True)
+    hq.click('#list .docket:has-text("Survey report")')
+    expect(hq.locator('#reviewCard')).to_contain_text('Ciara Walsh sent this survey report')
+    hq.click('#rvEdit')
+    expect(hq.locator('body')).to_contain_text('changing a finished survey for review')
+    hq.fill('[name=customerPhone]', '01 555 0199')
+    hq.click('#finish')
+    expect(hq.locator('body')).to_contain_text('For review')
+    hq.click('#rvOk')
+    hq.click('#modal [data-a="1"]')
+    expect(hq.locator('.review-mark')).to_contain_text('Reviewed by HQ office')
+    job_id = hq.url.split('/survey/')[1].split('/')[0]
+    b64 = hq.evaluate("""async (id) => {
+      const [{ db }, { makePdf }] = await Promise.all([import('./js/db.js'), import('./js/services.js')]);
+      const { bytes } = await makePdf(await db.getJob(id), 'survey');
+      let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s);
+    }""", job_id)
+    pdf = os.path.join(OUT, 'e2e-reviewed-survey.pdf')
+    open(pdf, 'wb').write(base64.b64decode(b64))
+    txt = subprocess.run(['pdftotext', pdf, '-'], capture_output=True, text=True).stdout
+    assert 'Reviewed by HQ: HQ office' in txt and '01 555 0199' in txt, txt[-600:]
+    # the job: start emailing, change mind; then approve
+    hq.goto(APP + '#/job/' + job_id)
+    expect(hq.locator('#reviewCard')).to_contain_text('job report')
+    hq.click('#rvSend')
+    hq.click('#modal [data-a="0"]')
+    expect(hq.locator('#reviewCard')).to_be_visible()
+    hq.click('#rvEdit')
+    hq.fill('[name=workDone]', 'Fitted a RatStop non-return valve on the main line.')
+    hq.click('#sign')
+    expect(hq.locator('body')).to_contain_text('on the main line')
+    hq.click('#rvOk')
+    hq.click('#modal [data-a="1"]')
+    expect(hq.locator('.review-mark')).to_contain_text('Reviewed by HQ office')
+    hq.goto(APP + '#/van')
+    sync_now(hq)
+    assert all(json.loads(f['text']).get('done') for n, f in FOLDER.items() if n.endswith('.gjreview.json')), 'review files not cleared'
+    hq.goto(APP + '#/reviews')
+    expect(hq.locator('#list')).to_contain_text('Nothing to review')
+    # the engineer sees it was reviewed
+    eng.goto(APP + '#/van')
+    sync_now(eng)
+    eng.goto(APP + '#/job/' + job_id)
+    expect(eng.locator('#reviewCard')).to_contain_text('Reviewed by HQ office')
+    eng.screenshot(path=os.path.join(SHOTS, '58-reviewed.png'), full_page=True)
+    print('HQ review OK')
+
     # ---------- signed records: every record in the folder is signed; a hand edit is caught
-    docs = {n: json.loads(f['text']) for n, f in FOLDER.items()}
+    docs = {n: json.loads(f['text']) for n, f in FOLDER.items() if n.endswith('.gjsync.json')}
     for n, d in docs.items():
         assert d.get('deviceKey') and all(e.get('sig') for e in d['events'] if e['deviceId'] == d['deviceId']), n
     hq.goto(APP + '#/admin/sync')

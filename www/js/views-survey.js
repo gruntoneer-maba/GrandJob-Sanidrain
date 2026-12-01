@@ -22,6 +22,7 @@ import { photoCards, blobUrls, PHOTO_INPUTS } from './photos-ui.js';
 import { clientLogoUrls, logoThumb, pickClient } from './clients-ui.js';
 import { emailFlow, shareReport, savePdfAs, cloudButton, wireCloudButton } from './report-actions.js';
 import { requireAdmin } from './admin-lock.js';
+import { reviewPanel, afterFinished, canEditForReview } from './views-review.js';
 import { openMaps, isDesktop } from './native.js';
 import { searchMatch } from './trades.js';
 import {
@@ -86,11 +87,12 @@ const drawnLabels = (sv) => [...new Set(sv.drawings.flatMap((d) => (d.shapes || 
 // Survey editor
 // ---------------------------------------------------------------------------
 
-export async function viewSurvey(id) {
+export async function viewSurvey(id, sub = '') {
   const job = await db.getJob(id);
   if (!job) { go('/', { replace: true }); return; }
   if (!job.survey) { go(`/job/${id}`, { replace: true }); return; }
-  if (job.survey.status === 'done') return viewSurveySummary(job);
+  const reviewing = job.survey.status === 'done' && sub === 'edit' && (await canEditForReview(job, 'survey'));
+  if (job.survey.status === 'done' && !reviewing) return viewSurveySummary(job);
   const sv = normalise(job.survey);
   const [engineers, client, company, materials] = await Promise.all([settings.engineers(), getClient(job.clientId), settings.company(), db.allMaterials()]);
   const extra = sectionsFor(client, 'survey');
@@ -102,7 +104,8 @@ export async function viewSurvey(id) {
       ${area ? `<textarea class="input" name="${name}" ${attrs}>${h(job[name])}</textarea>`
       : `<input class="input" name="${name}" type="${type}" value="${h(job[name])}" ${attrs}>`}</label>`;
 
-  render(`${bar({ title: job.customerName || 'New site survey', back: '/' })}
+  render(`${bar({ title: reviewing ? `Review: ${job.customerName || sv.ref}` : job.customerName || 'New site survey', back: reviewing ? `/survey/${job.id}` : '/' })}
+    ${reviewing ? '<div class="sync waiting" style="margin:0"><span>You’re changing a finished survey for review. The signatures stay. The report will say it was reviewed by HQ.</span></div>' : ''}
     <main class="cols"><div class="col">
       <form id="f" autocomplete="off">
         <div class="card">
@@ -144,7 +147,8 @@ export async function viewSurvey(id) {
       <p style="text-align:center"><button class="link" id="del" style="color:var(--red)">Delete this survey</button></p>
     </div></main>
     ${PHOTO_INPUTS}
-    <div class="actions"><div class="fab-row"><button class="btn go" id="finish">Finish survey</button></div></div>`);
+    <div class="actions"><div class="fab-row"><button class="btn go" id="finish">${reviewing ? 'Done editing' : 'Finish survey'}</button></div></div>`);
+  if (reviewing) $('#del').hidden = true;
 
   const pane = root;
   if (!job.engineerId && engineers[0]) { job.engineerId = engineers[0].id; job.engineerName = engineers[0].name; }
@@ -431,6 +435,7 @@ export async function viewSurvey(id) {
   $('#finish').onclick = async () => {
     clearTimeout(saveTimer);
     await save();
+    if (reviewing) { toast('Changes saved'); go(`/survey/${job.id}`); return; }
     if (!job.siteAddress.trim()) { toast('Add the customer address first.'); $('[name=siteAddress]').focus(); return; }
     if (client.refRequired && !job.clientRef.trim()) { toast(`Add the ${client.refLabel} first.`); $('[name=clientRef]').focus(); return; }
     if (!job.engineerName) { toast('Choose the engineer first.'); return; }
@@ -523,6 +528,7 @@ export async function viewSurveySign(id, who) {
       autoCopyReport(job, 'survey').catch(() => {});
       saveCustomerFromJob(job).catch(() => {});
       shareJobSummary(job);
+      await afterFinished(job, 'survey').catch(() => {});
       go(`/sdone/${job.id}`, { replace: true });
     } catch (e) {
       toast(friendlyError(e));
@@ -536,21 +542,25 @@ export async function viewSurveyDone(id) {
   const job = await db.getJob(id);
   if (!job?.survey) { go('/', { replace: true }); return; }
   const client = job.survey.snapshot?.client || (await getClient(job.clientId));
+  const rv = await reviewPanel(job, 'survey');
   render(`${bar({ brand: true })}
     <main><div class="done">
       <div class="tick">${ICON.tick}</div>
       <h2>Survey done.</h2>
       <p>${h(job.siteAddress.split('\n')[0] || job.customerName)} · ${h(client.name)}</p>
       <p>Ref ${h(job.clientRef || job.survey.ref)} · ${h(formatDateTime(job.survey.completedAt))}</p>
+      ${rv.canSend ? '' : rv.html}
       <div class="stack">
-        <button class="btn go block" id="email">Email the survey report</button>
-        <button class="btn block" id="share">Share PDF</button>
+        ${rv.canSend ? `<button class="btn go block" id="email">Email the survey report</button>
+        <button class="btn block" id="share">Share PDF</button>` : ''}
         <button class="btn primary block" id="start">Start the job now</button>
         <button class="btn block" id="home">Back to the list</button>
       </div>
     </div></main>`);
-  $('#email').onclick = () => emailFlow(job, 'survey');
-  $('#share').onclick = () => shareReport(job, 'survey');
+  if (rv.canSend) {
+    $('#email').onclick = () => emailFlow(job, 'survey');
+    $('#share').onclick = () => shareReport(job, 'survey');
+  } else rv.wire();
   $('#start').onclick = () => startJob(job);
   $('#home').onclick = () => { sessionStorage.setItem('gj.tab', 'surveys'); go('/', { replace: true }); };
 }
@@ -588,8 +598,10 @@ async function viewSurveySummary(job) {
   const extra = filledSections(sectionsFor(client, 'survey'), sv.values);
   const est = estimateTotals(sv.estimate.items);
   const jobStarted = job.stage === 'job';
+  const rv = await reviewPanel(job, 'survey');
   render(`${bar({ title: job.customerName || sv.ref, back: '/' })}
     <main>
+      ${rv.html}
       <div class="card summary">
         <div class="survey-banner"><span class="stage survey">${h(client.surveyTitle)}</span><span class="hint" style="margin:0">Ref ${h(job.clientRef || sv.ref)}</span></div>
         <dl>
@@ -606,22 +618,23 @@ async function viewSurveySummary(job) {
           ${client.estimate && est.lines.length ? `<dt>Estimate</dt><dd>${est.lines.length} line${est.lines.length === 1 ? '' : 's'} · <strong>${h(formatMoney(est.gross))}</strong> incl. VAT</dd>` : ''}
           ${sv.contactSignedName || sv.contactSkipped ? `<dt>Site contact signature</dt><dd>${sv.contactSignedName ? `${h(sv.contactSignedName)}, ${h(formatDateTime(sv.contactSignedAt))}<br><img class="sig" src="${urls[sv.contactSignatureId] || ''}" alt="Site contact signature">` : 'Not available to sign'}</dd>` : ''}
           <dt>Operator signature</dt><dd>${h(sv.engineerSignedName)}, ${h(formatDateTime(sv.engineerSignedAt))}<br><img class="sig" src="${urls[sv.engineerSignatureId] || ''}" alt="Engineer signature"></dd>
-          <dt>Emailed</dt><dd>${sv.emails?.length ? sv.emails.map((e) => `${h(formatDateTime(e.at))} to ${h(e.to.join(', '))}${e.method === 'smtp' ? '' : ' (email app)'}`).join('<br>') : 'Not yet'}</dd>
+          ${rv.canSend || sv.emails?.length ? `<dt>Emailed</dt><dd>${sv.emails?.length ? sv.emails.map((e) => `${h(formatDateTime(e.at))} to ${h(e.to.join(', '))}${e.method === 'smtp' ? '' : ' (email app)'}`).join('<br>') : 'Not yet'}</dd>` : ''}
         </dl>
       </div>
       <div class="stack" style="margin-top:0">
-        <button class="btn block" id="email">Email the survey report</button>
-        <button class="btn block" id="share">Share PDF</button>
-        <button class="btn block" id="save">Save PDF to…</button>
+        ${rv.canSend && !rv.active ? '<button class="btn block" id="email">Email the survey report</button>' : ''}
+        ${rv.canSend ? `<button class="btn block" id="share">Share PDF</button>
+        <button class="btn block" id="save">Save PDF to…</button>` : ''}
         ${await cloudButton(job, 'survey')}
         ${jobStarted ? `<button class="btn primary block" data-go="/job/${h(job.id)}">Open the job</button>` : ''}
       </div>
-      ${jobStarted ? '' : '<p style="text-align:center;margin-top:18px"><button class="link" id="reopen">Reopen the survey to change it (admin)</button></p>'}
+      ${jobStarted || rv.active || job.reviewIn?.survey ? '' : '<p style="text-align:center;margin-top:18px"><button class="link" id="reopen">Reopen the survey to change it (admin)</button></p>'}
     </main>
-    ${jobStarted ? '' : '<div class="actions"><div class="fab-row"><button class="btn go" id="start">Start the job</button></div></div>'}`);
-  $('#email').onclick = () => emailFlow(job, 'survey');
-  $('#share').onclick = () => shareReport(job, 'survey');
-  $('#save').onclick = () => savePdfAs(job, 'survey');
+    ${jobStarted || job.reviewIn?.survey ? '' : '<div class="actions"><div class="fab-row"><button class="btn go" id="start">Start the job</button></div></div>'}`);
+  rv.wire();
+  $('#email')?.addEventListener('click', () => emailFlow(job, 'survey'));
+  $('#share')?.addEventListener('click', () => shareReport(job, 'survey'));
+  $('#save')?.addEventListener('click', () => savePdfAs(job, 'survey'));
   wireCloudButton(job, 'survey');
   $('#start')?.addEventListener('click', () => startJob(job));
   $('#reopen')?.addEventListener('click', async () => {

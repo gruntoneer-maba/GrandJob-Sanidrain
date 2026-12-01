@@ -55,7 +55,7 @@ export function wireCloudButton(job, kind = 'job') {
 const splitEmails = (s) => String(s || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
 
 /** Email the PDF to one or more people (the client's addresses are filled in). */
-export async function emailFlow(job, kind = 'job') {
+export async function emailFlow(job, kind = 'job', { reroute = true } = {}) {
   const d = await emailDefaults(job, kind);
   const smtp = await settings.smtp();
   const smtpOk = settings.smtpReady(smtp) && canSendSmtp();
@@ -96,5 +96,6 @@ export async function emailFlow(job, kind = 'job') {
     s.querySelector('[data-a="app"]')?.addEventListener('click', () => submit(true));
   });
   if (result === 'smtp') toast(kind === 'survey' ? 'Survey sent' : 'Report sent');
-  if (result) go(location.hash.slice(1));
+  if (result && reroute) go(location.hash.slice(1));
+  return result;
 }

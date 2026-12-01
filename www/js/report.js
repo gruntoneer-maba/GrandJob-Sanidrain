@@ -135,6 +135,7 @@ export function buildJobReport(job, assets) {
     { title: 'Customer', name: job.customerSignedName, at: job.customerSignedAt, signature: assets.customerSignature },
     { title: 'Engineer', name: job.engineerSignedName || job.engineerName, at: job.engineerSignedAt, signature: assets.engineerSignature },
   ]);
+  if (job.reviewed?.job?.by) r.paragraph(`Reviewed by HQ: ${job.reviewed.job.by}, ${formatDateTime(job.reviewed.job.at)}`, { size: 9, color: '#3D4650' });
   return r.build();
 }
 
