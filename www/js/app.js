@@ -7,14 +7,14 @@ import { SignaturePad } from './signature.js';
 import { formatDateTime } from './report.js';
 import { lineTotal, materialTotals, applyStockForJob } from './materials.js';
 import { maybeAutoBackup } from './services.js';
-import { hideSplash } from './native.js';
+import { hideSplash, onRestoredPhoto } from './native.js';
 import {
   h, $, $$, render, go, setRouter, runCleanups, onLeave, hideOverlays, bar, toast, ask, sheet,
   uuid, friendlyError, ICON, combo, unitCombo, watchKeyboard, root, appEl, setRoot, isWide,
 } from './ui.js';
 import { getClient, allClients, termsFor } from './clients.js';
 import { sectionsFor, formHtml, wireForm, missingRequired, filledSections, displayValue, tableRows } from './forms.js';
-import { photoCards, blobUrls, PHOTO_INPUTS } from './photos-ui.js';
+import { photoCards, blobUrls, PHOTO_INPUTS, pendingCapture, forgetCapture, addPhotoTo } from './photos-ui.js';
 import { clientLogoUrls, logoThumb } from './clients-ui.js';
 import { emailFlow, shareReport, savePdfAs } from './report-actions.js';
 import { viewSurvey, viewSurveySign, viewSurveyDone, startNewSurvey, surveyState } from './views-survey.js';
@@ -619,9 +619,28 @@ async function viewSignedJob(job) {
 async function start() {
   requestPersistentStorage();
   watchKeyboard();
+  // Android can close the app while the camera or gallery is open. Remember the
+  // screen so a restart comes back to the same survey, job or receipt.
+  const remember = () => { try { localStorage.setItem('gj.last', JSON.stringify({ route: location.hash.slice(1), at: Date.now() })); } catch { /* ignore */ } };
+  try {
+    const last = JSON.parse(localStorage.getItem('gj.last') || 'null');
+    const cap = pendingCapture();
+    const target = cap?.route || (last && Date.now() - last.at < 3 * 3600e3 ? last.route : '');
+    if ((!location.hash || location.hash === '#/') && /^\/(survey|job|ssign|sign|expense|expenses)\b/.test(target || '')) location.replace(`#${target}`);
+  } catch { /* ignore */ }
+  window.addEventListener('hashchange', remember);
+  onRestoredPhoto(async (blob) => {
+    const cap = pendingCapture();
+    forgetCapture();
+    if (!cap) return;
+    try {
+      if (await addPhotoTo(cap.jobId, cap.kind, blob)) { toast('Photo added'); route(); }
+    } catch (e) { toast(friendlyError(e)); }
+  });
   window.addEventListener('hashchange', route);
   // Turning a tablet between portrait and landscape switches layouts.
-  window.matchMedia('(min-width: 900px)').addEventListener('change', () => route());
+  // (not while the camera or gallery is open: redrawing would lose the photo)
+  window.matchMedia('(min-width: 900px)').addEventListener('change', () => { if (!pendingCapture()) route(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeAutoBackup(); });
   await route();
   hideSplash();

@@ -1,7 +1,7 @@
 {
   "name": "grandjob-sanidrain",
   "version": "1.0.0",
-  "description": "GrandJob Sanidrain — site surveys, job reports and sign-off for Sanidrain drain cleaning and pest control (works offline, data stays on the phone)",
+  "description": "GrandJob Sanidrain \u2014 site surveys, job reports and sign-off for Sanidrain drain cleaning and pest control (works offline, data stays on the phone)",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
@@ -20,7 +20,8 @@
     "@capacitor/splash-screen": "^7.0.0",
     "grandjob-native": "file:plugins/grandjob-native",
     "@capacitor/app": "^7.0.0",
-    "@capacitor/browser": "^7.0.0"
+    "@capacitor/browser": "^7.0.0",
+    "@capacitor/camera": "^7.0.0"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",

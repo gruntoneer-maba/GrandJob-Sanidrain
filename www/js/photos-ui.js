@@ -3,7 +3,7 @@
 // hidden file inputs #cam and #gal.
 import { db } from './db.js';
 import { processPhoto } from './images.js';
-import { isDesktop } from './native.js';
+import { isDesktop, hasNativeCamera, takeNativePhoto } from './native.js';
 import { openDrawing } from './draw.js';
 import { h, $, $$, ask, toast, uuid, friendlyError, captureFromCamera, onLeave } from './ui.js';
 
@@ -45,11 +45,20 @@ export async function photoCards(job, kinds, { stamp, label = null, onChange = (
     }
     $$('[data-cam]').forEach((b) => b.addEventListener('click', async () => {
       addingKind = b.dataset.cam;
-      if (!isDesktop()) { $('#cam').click(); return; }
+      if (hasNativeCamera()) {
+        rememberCapture({ jobId: job.id, kind: addingKind, route: location.hash.slice(1) });
+        try {
+          const shot = await takeNativePhoto();
+          if (shot) await addFiles([shot]);
+        } catch (e) { toast(friendlyError(e)); }
+        forgetCapture();
+        return;
+      }
+      if (!isDesktop()) { rememberCapture({ jobId: job.id, kind: addingKind, route: location.hash.slice(1) }); $('#cam').click(); return; }
       const shot = await captureFromCamera();
       if (shot) addFiles([shot]);
     }));
-    $$('[data-gal]').forEach((b) => b.addEventListener('click', () => { addingKind = b.dataset.gal; $('#gal').click(); }));
+    $$('[data-gal]').forEach((b) => b.addEventListener('click', () => { addingKind = b.dataset.gal; rememberCapture({ jobId: job.id, kind: addingKind, route: location.hash.slice(1) }); $('#gal').click(); }));
     $$('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
       if (!(await ask({ title: 'Remove this photo?', ok: 'Remove', danger: true }))) return;
       const gone = job.photos.find((p) => p.id === b.dataset.remove);
@@ -105,11 +114,38 @@ export async function photoCards(job, kinds, { stamp, label = null, onChange = (
     draw();
     onChange();
   };
-  $('#cam').addEventListener('change', (e) => { addFiles([...e.target.files]); e.target.value = ''; });
-  $('#gal').addEventListener('change', (e) => { addFiles([...e.target.files]); e.target.value = ''; });
+  $('#cam').addEventListener('change', (e) => { forgetCapture(); addFiles([...e.target.files]); e.target.value = ''; });
+  $('#gal').addEventListener('change', (e) => { forgetCapture(); addFiles([...e.target.files]); e.target.value = ''; });
+  $('#cam').addEventListener('cancel', forgetCapture);
+  $('#gal').addEventListener('cancel', forgetCapture);
   draw();
   return { urls, redraw: draw };
 }
 
 export const PHOTO_INPUTS = `<input type="file" id="cam" accept="image/*" capture="environment" hidden>
     <input type="file" id="gal" accept="image/*" multiple hidden>`;
+
+// ---------------------------------------------------------------- if Android closes the app
+
+const CAPTURE_KEY = 'gj.capture';
+export function rememberCapture(c) { try { localStorage.setItem(CAPTURE_KEY, JSON.stringify({ ...c, at: Date.now() })); } catch { /* private mode */ } }
+export function forgetCapture() { try { localStorage.removeItem(CAPTURE_KEY); } catch { /* ignore */ } }
+export function pendingCapture() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CAPTURE_KEY) || 'null');
+    return c && Date.now() - c.at < 2 * 3600e3 ? c : null;
+  } catch { return null; }
+}
+
+/** Add a photo to a job or survey that isn't on screen (after a restart). */
+export async function addPhotoTo(jobId, kind, blob) {
+  const job = await db.getJob(jobId);
+  if (!job) return false;
+  const stamp = kind === 'survey' ? (job.clientRef || job.survey?.ref || job.ref) : job.ref;
+  const { blob: out, takenAt } = await processPhoto(blob, `${stamp}  ${new Date().toLocaleString('en-IE', { dateStyle: 'medium', timeStyle: 'short' })}`);
+  const pid = uuid();
+  await db.putBlob({ id: pid, jobId: job.id, kind: 'photo', blob: out });
+  job.photos = [...(job.photos || []), { id: pid, kind, caption: '', takenAt }];
+  await db.putJob(job);
+  return true;
+}

@@ -242,3 +242,39 @@ export async function openMaps(query) {
   }
   window.open(url, '_blank', 'noopener');
 }
+
+// ---------------------------------------------------------------- camera (Android)
+//
+// The camera app runs outside GrandJob. On phones short of memory Android may
+// close GrandJob while the camera is open; the Camera plugin then hands the
+// photo back when the app restarts (appRestoredResult), so nothing is lost.
+
+const CameraPlugin = () => plugin('Camera');
+export const hasNativeCamera = () => isNative() && !!CameraPlugin();
+
+const blobFrom = async (webPath) => {
+  const r = await fetch(webPath);
+  if (!r.ok) throw new Error('Could not read the photo');
+  return r.blob();
+};
+
+/** Take a photo with the phone's camera. Resolves a Blob, or null if cancelled. */
+export async function takeNativePhoto() {
+  try {
+    const r = await CameraPlugin().getPhoto({
+      source: 'CAMERA', resultType: 'uri', quality: 85, width: 2000, correctOrientation: true, saveToGallery: false, allowEditing: false,
+    });
+    return r?.webPath ? blobFrom(r.webPath) : null;
+  } catch (e) {
+    if (/cancel/i.test(e?.message || '')) return null;
+    throw e;
+  }
+}
+
+/** Called with the photo when the app was restarted while the camera was open. */
+export function onRestoredPhoto(fn) {
+  plugin('App')?.addListener?.('appRestoredResult', async (ev) => {
+    if (ev?.pluginId !== 'Camera' || !ev.success || !ev.data?.webPath) return;
+    try { fn(await blobFrom(ev.data.webPath)); } catch { /* photo gone */ }
+  });
+}

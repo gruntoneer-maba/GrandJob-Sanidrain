@@ -8,7 +8,7 @@ import { CATEGORIES, PAID_BY, paidByLabel, expenseRef, reportRef, expenseTotals,
 import { buildExpenseReport, expenseReportFileName } from './expense-report.js';
 import { formatDateTime } from './report.js';
 import { sendPdfEmail, isEmail } from './services.js';
-import { canSendSmtp, isDesktop } from './native.js';
+import { canSendSmtp, isDesktop, hasNativeCamera, takeNativePhoto } from './native.js';
 import { h, $, $$, render, go, bar, toast, ask, sheet, uuid, friendlyError, onLeave, captureFromCamera } from './ui.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -193,6 +193,10 @@ export async function viewExpense(id) {
         : '<p class="hint">Photograph the whole receipt, flat and in good light. Long receipts can have more than one photo.</p>'}
       ${sent ? '' : '<div class="photo-add"><button class="btn primary" id="tp">Take photo</button><button class="btn" id="gp">From gallery</button></div>'}`;
     $('#tp')?.addEventListener('click', async () => {
+      if (hasNativeCamera()) {
+        try { const shot = await takeNativePhoto(); if (shot) addFiles([shot]); } catch (err) { toast(friendlyError(err)); }
+        return;
+      }
       if (!isDesktop()) { $('#cam').click(); return; }
       const shot = await captureFromCamera();
       if (shot) addFiles([shot]);
