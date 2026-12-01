@@ -1,5 +1,5 @@
 // HQ dashboard: everyone's jobs today, repeat visits due, van requests, low
-// stock, tools needing attention, unpaid invoices and the devices in the
+// stock, tools needing attention and the devices in the
 // shared folder. Works on a phone (one column) and a PC (a grid).
 import { db } from './db.js';
 import { settings, formatMoney } from './settings.js';
@@ -9,7 +9,6 @@ import { isLowStock } from './materials.js';
 import { stockLevels, syncConfigured, syncSettings, syncAlerts, hqStatus, runSync } from './stock-service.js';
 import { toolWarnings, TOOL_STATUS, holderName } from './tools.js';
 import { dueState, dueText, sortByDue } from './contracts.js';
-import { invoiceTotals } from './invoices.js';
 import { dashboardFigures, ageDays } from './hq.js';
 import { h, $, $$, render, bar, toast, friendlyError } from './ui.js';
 
@@ -24,8 +23,8 @@ const ago = (ms) => {
 
 export async function viewHq() {
   const now = new Date();
-  const [sums, contracts, requests, materials, tools, invoices, engineers, company, hq, sync, alerts, trust, localJobs] = await Promise.all([
-    db.all('jobsums'), db.all('contracts'), db.allRequests(), db.allMaterials(), db.all('tools'), db.all('invoices'),
+  const [sums, contracts, requests, materials, tools, engineers, company, hq, sync, alerts, trust, localJobs] = await Promise.all([
+    db.all('jobsums'), db.all('contracts'), db.allRequests(), db.allMaterials(), db.all('tools'),
     settings.engineers(), settings.company(), hqStatus(), syncSettings(), syncAlerts(), db.get('syncTrust'), db.allJobs(),
   ]);
   const money = (n) => formatMoney(n, company.currency);
@@ -37,11 +36,6 @@ export async function viewHq() {
   const levels = await stockLevels();
   const low = materials.filter((m) => m.active !== false && isLowStock({ ...m, stock: levels.get(m.id)?.total ?? m.stock }));
   const toolWarn = toolWarnings(tools, now);
-  const unpaid = invoices.filter((d) => d.kind === 'invoice' && d.status === 'sent');
-  const today = now.toISOString().slice(0, 10);
-  const overdueInv = unpaid.filter((d) => d.due && d.due < today);
-  const owed = unpaid.reduce((a, d) => a + invoiceTotals(d.lines).gross, 0);
-  const openQuotes = invoices.filter((d) => d.kind === 'quote' && d.status === 'sent');
   const connected = syncConfigured(sync);
   const devices = Object.entries(trust || {}).filter(([, t]) => !t.self).map(([id, t]) => ({ id, ...t }))
     .sort((a, b) => (b.lastSeen || '').localeCompare(a.lastSeen || ''));
@@ -66,7 +60,6 @@ export async function viewHq() {
         ${tile(waiting.length, 'Van requests', '/admin/requests', waiting.length ? 'warn' : '')}
         ${tile(low.length, 'Low on stock', '/admin/materials', low.length ? 'warn' : '')}
         ${tile(toolWarn.length, 'Tools to check', '/admin/tools', toolWarn.length ? 'warn' : '')}
-        ${tile(money(owed), overdueInv.length ? `Unpaid (${overdueInv.length} overdue)` : 'Unpaid invoices', '/admin/invoices', overdueInv.length ? 'warn' : '')}
         ${tile(alerts.length, 'Security warnings', '/admin/sync', alerts.length ? 'bad' : '')}
       </div>
 
@@ -95,13 +88,6 @@ export async function viewHq() {
 
         <div class="card"><h2>Tools</h2>
           ${toolWarn.length ? `<div class="lines">${toolWarn.slice(0, 8).map((t) => `<button class="line" data-go="/admin/tool/${h(t.id)}"><span class="line-main"><span class="line-name">${h(t.name)}</span><span class="line-sub">${h(holderName(t.holder, engineers))}</span></span><span class="line-right"><span class="pill warn">${h(t.status !== 'ok' ? TOOL_STATUS[t.status] : `Service ${t.serviceDue}`)}</span></span></button>`).join('')}</div>` : `<p class="hint">${tools.length ? 'All tools fine.' : 'No tools in the register yet.'}</p>`}
-        </div>
-
-        <div class="card"><h2>Money</h2>
-          <dl class="kv"><dt>Unpaid invoices</dt><dd>${h(money(owed))} (${unpaid.length})</dd>
-            <dt>Overdue</dt><dd>${overdueInv.length ? `<span class="neg">${h(money(overdueInv.reduce((a, d) => a + invoiceTotals(d.lines).gross, 0)))} (${overdueInv.length})</span>` : 'None'}</dd>
-            <dt>Quotes waiting</dt><dd>${openQuotes.length ? `${h(money(openQuotes.reduce((a, d) => a + invoiceTotals(d.lines).gross, 0)))} (${openQuotes.length})` : 'None'}</dd></dl>
-          <p class="hint">Invoices and quotes made on this device.</p>
         </div>
 
         <div class="card"><h2>Devices</h2>

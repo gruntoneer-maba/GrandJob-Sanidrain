@@ -448,35 +448,3 @@ export async function storageUse() {
   try { quota = await navigator.storage?.estimate?.(); } catch { /* not available */ }
   return { photos: sum('photo'), receipts: sum('receipt'), count: blobs.filter((b) => b.kind === 'photo').length, usage: quota?.usage || 0, quota: quota?.quota || 0 };
 }
-
-// ---------------------------------------------------------------- invoices and quotes
-
-export async function invoicingSettings() {
-  const { DEFAULT_INVOICING } = await import('./invoices.js');
-  return { ...DEFAULT_INVOICING, ...(await db.get('invoicing')) };
-}
-
-export async function makeInvoicePdf(d) {
-  const [{ buildInvoicePdf }, { docFileName }] = await Promise.all([import('./invoice-report.js'), import('./invoices.js')]);
-  const company = await settings.company();
-  const bytes = buildInvoicePdf(d, { company, logo: await bytesOf(company.logoId), invoicing: await invoicingSettings() });
-  return { bytes, fileName: docFileName(d) };
-}
-
-/** Make a new invoice or quote for a job (numbered on this device). */
-export async function createInvoice(job, kind = 'invoice') {
-  const { newDocument, formatNumber } = await import('./invoices.js');
-  const inv = await invoicingSettings();
-  const n = await db.nextSeq(kind);
-  const d = newDocument({ kind, job, client: await clientFor(job, job.snapshot), company: await settings.company(), settings: inv, number: formatNumber(kind === 'quote' ? inv.quotePrefix : inv.invoicePrefix, n) });
-  await db.putRec('invoices', d);
-  return d;
-}
-
-export async function sendInvoiceEmail(d, { to, cc, subject, text, useApp = false }) {
-  const { bytes, fileName } = await makeInvoicePdf(d);
-  const method = await sendPdfEmail(bytes, fileName, { to, cc, subject, text, useApp });
-  const next = { ...d, status: d.status === 'draft' ? 'sent' : d.status, emails: [...(d.emails || []), { to, cc, at: new Date().toISOString(), method }] };
-  await db.putRec('invoices', next);
-  return next;
-}

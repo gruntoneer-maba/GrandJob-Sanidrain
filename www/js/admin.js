@@ -7,7 +7,6 @@ import { adminClients, adminClient } from './admin-clients.js';
 import { adminCloud } from './admin-cloud.js';
 import { viewHq } from './views-hq.js';
 import { adminTools, adminTool } from './views-tools.js';
-import { viewInvoices, viewInvoice, adminInvoicing } from './views-invoices.js';
 import { toolWarnings } from './tools.js';
 import { placeLabel } from './cloud-places.js';
 import { allClients } from './clients.js';
@@ -62,7 +61,7 @@ export async function viewSettings() {
         </select></label>
         <p class="hint">New jobs start with this engineer.</p>
       </div>
-      ${hqOk ? `<div class="card rows">${row('/admin/hq', 'HQ dashboard', hq.me ? `HQ device for ${hq.name}` : 'Jobs, visits, stock, tools and invoices at a glance')}</div>` : ''}
+      ${hqOk ? `<div class="card rows">${row('/admin/hq', 'HQ dashboard', hq.me ? `HQ device for ${hq.name}` : 'Jobs, visits, stock and tools at a glance')}</div>` : ''}
       <div class="card rows">
         ${(await stockSettings()).mode === 'locations' ? row('/van', 'My van stock', 'See what’s in your van and request stock from HQ') : ''}
         ${row('/customers', 'Customers and sites', 'Saved customers fill in new surveys and jobs')}
@@ -77,7 +76,6 @@ export async function viewSettings() {
         ${row('/admin/terms', 'Terms and conditions')}
         ${row('/admin/email', 'Email', settings.smtpReady(await settings.smtp()) ? 'Sending directly' : 'Not set up: uses the email app')}
         ${hqOk ? `${row('/admin/materials', 'Materials and stock', lowCount ? `${lowCount} low on stock` : '', lowCount ? '<span class="badge">!</span>' : '')}
-        ${row('/admin/invoices', 'Invoices and quotes', await invoiceSummary())}
         ${row('/admin/tools', 'Tool register', await toolsSummary(), (await toolsWarn()) ? '<span class="badge">!</span>' : '')}` : ''}
         ${row('/admin/engineers', 'Engineers', `${engineers.length} engineer${engineers.length === 1 ? '' : 's'}`)}
         ${row('/admin/backup', 'Backup and restore', backup.lastBackupAt ? `Last backup ${formatDateTime(backup.lastBackupAt)}` : 'Not backed up yet')}
@@ -100,7 +98,7 @@ export async function viewSettings() {
   $('#becomeHq')?.addEventListener('click', async () => {
     const id = await hqInstallId();
     const code = await sheet(`<h3>Make this an HQ device</h3>
-      <p>HQ devices approve van requests, manage warehouse stock, the materials list and the tool register, and make invoices. Other devices accept those changes only from HQ devices.</p>
+      <p>HQ devices approve van requests, manage warehouse stock, the materials list and the tool register. Other devices accept those changes only from HQ devices.</p>
       <div class="field"><span>1. Send this HQ ID to whoever makes activation codes</span><div class="install-id" style="font-size:24px">${h(id)}</div></div>
       <label class="field"><span>2. Paste the HQ activation code you get back</span><textarea class="input" id="hqc" rows="4" style="font-family:monospace;font-size:13px" spellcheck="false" autocapitalize="off"></textarea></label>
       <p class="error-text" id="hqe" hidden></p>
@@ -134,7 +132,7 @@ export async function viewSettings() {
 // ---------------------------------------------------------------------------
 
 /** Admin screens that, once there are HQ devices, only HQ devices may use. */
-export const HQ_PAGES = new Set(['hq', 'materials', 'material', 'requests', 'tools', 'tool', 'invoices', 'invoice', 'invoicing']);
+export const HQ_PAGES = new Set(['hq', 'materials', 'material', 'requests', 'tools', 'tool']);
 
 
 async function notHqScreen() {
@@ -143,7 +141,7 @@ async function notHqScreen() {
   render(`${bar({ title: 'HQ only', back: '/settings' })}
     <main><div class="card">
       <h2>Only HQ devices can do this</h2>
-      <p>Approving van requests, warehouse stock, the materials list, the tool register and invoices can only be done on an HQ device${names.length ? `: ${h(names.join(', '))}` : ''}.</p>
+      <p>Approving van requests, warehouse stock, the materials list and the tool register can only be done on an HQ device${names.length ? `: ${h(names.join(', '))}` : ''}.</p>
       <p class="hint">Changes like these made on other devices are ignored by every device, even with the admin PIN. To make this device an HQ device, see <strong>Settings → About → Make this an HQ device</strong>.</p>
     </div></main>`);
 }
@@ -167,9 +165,6 @@ export async function viewAdmin(page, sub) {
     case 'cloud': return adminCloud();
     case 'hq': return viewHq();
     case 'tools': return adminTools();
-    case 'invoices': return viewInvoices();
-    case 'invoice': return viewInvoice(sub);
-    case 'invoicing': return adminInvoicing();
     case 'tool': return adminTool(sub);
     default: go('/settings', { replace: true });
   }
@@ -706,12 +701,6 @@ async function adminEngineers() {
 }
 
 // ---- backup ----------------------------------------------------------------
-
-async function invoiceSummary() {
-  const docs = await db.all('invoices');
-  const unpaid = docs.filter((d) => d.kind === 'invoice' && d.status === 'sent').length;
-  return docs.length ? `${docs.filter((d) => d.kind === 'invoice').length} invoices, ${docs.filter((d) => d.kind === 'quote').length} quotes${unpaid ? `, ${unpaid} unpaid` : ''}` : 'Made from signed jobs and surveys';
-}
 
 async function toolsSummary() {
   const tools = (await db.all('tools')).filter((t) => t.status !== 'retired');

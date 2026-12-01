@@ -9,7 +9,7 @@
 // Payload: { i: install ID, n: person or device name, t: issued date, x?: expiry date, r?: 'hq' }
 //
 // HQ devices: a code with r: 'hq' makes the device an HQ device (approving
-// requests, warehouse stock, the materials list, tool bookings, invoices).
+// requests, warehouse stock, the materials list, tool bookings).
 // The Install ID of a new device is worked out from its own signing key (the
 // key that signs its stock records), so an HQ code proves to every other device
 // that records signed with that key come from HQ. One person can have several

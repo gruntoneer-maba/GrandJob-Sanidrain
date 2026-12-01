@@ -10,13 +10,12 @@
 //   tools      tool register: jetters, cameras… and who has them
 //   customers  customers and their sites
 //   contracts  repeat visits (e.g. a bait station check every 6 weeks)
-//   invoices   invoices and quotes made from jobs (this device only)
 //   jobsums    one-line summary of every device's jobs, for the HQ dashboard
 //   kv         settings: company, terms, smtp, backup, engineers, fields, pin…
 
 const DB_NAME = 'grandjob-sanidrain';
-const DB_VERSION = 6;
-export const STORES = ['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'invoices', 'jobsums', 'kv'];
+const DB_VERSION = 7; // 7: invoicing removed
+export const STORES = ['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'jobsums', 'kv'];
 /** Records shared through stock sync, newest edit wins: event type → store. */
 export const SHARED = { tool: 'tools', customer: 'customers', contract: 'contracts', jobsum: 'jobsums' };
 let dbPromise = null;
@@ -43,8 +42,11 @@ function open() {
         db.createObjectStore('events', { keyPath: 'id' }).createIndex('deviceId', 'deviceId');
       }
       for (const st of ['tools', 'customers', 'contracts', 'jobsums']) if (!db.objectStoreNames.contains(st)) db.createObjectStore(st, { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('invoices')) db.createObjectStore('invoices', { keyPath: 'id' }).createIndex('jobId', 'jobId');
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      // Invoicing was taken out of the app: drop its records and settings.
+      if (db.objectStoreNames.contains('invoices')) db.deleteObjectStore('invoices');
+      const kv = req.transaction.objectStore('kv');
+      for (const k of ['invoicing', 'seq:invoice', 'seq:quote']) kv.delete(k);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -203,7 +205,6 @@ export const db = {
     const keys = await tx('events', 'readonly', (t) => wrap(t.objectStore('events').getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`))));
     return keys.map((e) => e.data).sort((a, b) => (a.updatedAt || '').localeCompare(b.updatedAt || ''));
   },
-  invoicesFor: (jobId) => tx('invoices', 'readonly', (t) => wrap(t.objectStore('invoices').index('jobId').getAll(jobId))),
 
   // sync events
   /** Events this device shares: its own, and any whose device has no file in the folder. */

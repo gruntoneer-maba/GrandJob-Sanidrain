@@ -507,8 +507,8 @@ with sync_playwright() as p:
 
     # ---------- tools: HQ books a jetter out, the engineer checks it, ticks it on a job
     page.goto(APP + '#/tools')
-    expect(page.locator('main h2')).to_contain_text('’s tools')
-    eng_name = page.inner_text('main h2').split('’s tools')[0]
+    expect(page.locator('main h2').first).to_contain_text('’s tools')
+    eng_name = page.locator('main h2').first.inner_text().split('’s tools')[0]
     page.goto(APP + '#/admin/tools')
     maybe_pin(page)
     page.click('#save')
@@ -526,27 +526,6 @@ with sync_playwright() as p:
     page.locator('#toolsUsed label.chip').first.click()
     expect(page.locator('#toolsUsed')).to_contain_text('(1)')
     print('tools OK')
-
-    # ---------- invoice from the signed own-customer job
-    page.goto(APP + '#/')
-    page.click('[data-tab=signed]')
-    page.locator('.docket:has-text("Siobhán")').click()
-    page.click('[data-make=invoice]')
-    maybe_pin(page)
-    expect(page.locator('.bar h1')).to_contain_text('Invoice SD-INV-')
-    expect(page.locator('#f [name="b.name"]')).to_have_value('Siobhán Ó Briain')
-    expect(page.locator('#lines .inv-line')).to_have_count(1)
-    shot(page, '18-invoice')
-    with page.expect_download() as dl:
-        page.click('#share')
-    inv_pdf = os.path.join(OUT, 'e2e-invoice.pdf')
-    dl.value.save_as(inv_pdf)
-    txt = pdf_text(inv_pdf)
-    for s_ in ['INVOICE', 'SD-INV-', 'Siobhán Ó Briain', 'RatStop non-return valve 150mm', 'Total due']:
-        assert s_ in txt, f'invoice missing {s_}'
-    page.goto(APP + '#/admin/invoices')
-    expect(page.locator('main')).to_contain_text('Siobhán Ó Briain')
-    print('invoice OK')
 
     # ---------- archiving: nothing old enough yet
     page.goto(APP + '#/admin/backup')

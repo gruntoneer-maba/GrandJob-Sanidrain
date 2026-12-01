@@ -296,7 +296,6 @@ A device is **HQ** when it was activated with an **HQ activation code**. Those c
 - approve or reject van requests
 - add, move or count **warehouse** stock, and change the **materials list**
 - add tools, **book tools out** to engineers, change tool details or retire a tool
-- make **invoices and quotes**
 - see the **HQ dashboard**
 
 Once one HQ device exists in the shared stock folder, every device accepts those changes **only from HQ devices**. This holds even if someone else knows the admin PIN. Any such change from another device is ignored and listed under **Security**. Engineers' devices also stop showing those screens.
@@ -320,11 +319,11 @@ The first time a device becomes HQ, it vouches for the HQ-type changes other dev
 
 **Settings → HQ dashboard** (or the **HQ** button on the home screen of an HQ device) shows on one screen:
 
-- **Tiles:** signed today, in progress, repeat visits due, van requests waiting, low stock, tools to check, unpaid invoices and security warnings. Tap one to go there.
+- **Tiles:** signed today, in progress, repeat visits due, van requests waiting, low stock, tools to check and security warnings. Tap one to go there.
 - **Today:** every engineer's surveys and jobs signed or started today, with the value.
 - **Last 14 days:** jobs signed per day, and a table per engineer.
 - **In progress:** open surveys and jobs, oldest first.
-- **Repeat visits**, **stock**, **tools**, **money**, and the **devices** in the shared folder.
+- **Repeat visits**, **stock**, **tools** and the **devices** in the shared folder.
 
 It needs stock sync on to see other engineers' work. Each device shares a one-line summary of each job: reference, customer, first line of the site address, engineer, status and value. Photos and reports stay on the device. On a PC the dashboard spreads into columns, and on a phone it's one column.
 `,
@@ -403,36 +402,6 @@ The tool register keeps track of the **kit**: jetters, CCTV cameras, locators, r
 - Tools that need repair, are missing, or are due a service within 2 weeks are flagged at the top.
 
 With stock sync on, the register is the same on every device, and every change is signed. See [[sync|Stock sync]].
-`,
-  },
-  {
-    id: 'invoices',
-    group: 'admin',
-    title: 'Invoices and quotes',
-    summary: 'Invoices from signed jobs and quotes from surveys, numbered, with VAT and bank details.',
-    body: `
-Invoices and quotes are made by an admin (admin PIN) and always come from Sanidrain.
-
-## Making one
-
-- **Invoice:** open a signed job, then **Invoices and quotes → Make an invoice**. The **chargeable materials** become the invoice lines, at the company VAT rate.
-- **Quote:** open a finished survey, then **Make a quote**. The survey's **estimate** becomes the quote. A quote can also be made from a job.
-- **Who is billed:** the customer, on Sanidrain's own jobs. For work done for a client company such as Owl, the **client company** is billed, using the details in Client companies.
-
-Change anything before sending: lines, prices, VAT rate (13.5% and 23% can be on one invoice), the bill-to details, dates and notes. Totals update as you type.
-
-## Sending
-
-**Email the invoice** sends it as a PDF in Sanidrain's style, and marks it **Sent**. You can also **Share PDF**, **Save PDF to…**, or save it to the cloud folder. **Mark as paid** when the money arrives. **Settings → Invoices and quotes** shows how much is unpaid and what's overdue.
-
-## Settings
-
-The **Settings** button on the invoices screen sets:
-
-- How numbers start: **SD-INV-2026-0001** and **SD-Q-2026-0001**. Numbers run on per device. If more than one device makes invoices, give each its own start, such as SD-INV-A-, so numbers never repeat.
-- Payment terms, how long quotes are valid, and the **bank details** printed on invoices (account name, bank, IBAN, BIC).
-
-> Don't delete an invoice that has been sent. Mark it **Cancelled** instead, so the numbering has no gaps for your accountant.
 `,
   },
   {
@@ -633,7 +602,7 @@ Photos take up nearly all the space, and every backup carries them. **Space on t
 
 1. Choose how old: 3, 6, 12 or 24 months since signing.
 2. If some PDFs aren't in the cloud yet, tap **Save … missing PDFs** first.
-3. Tap **Archive**. Job details, signatures, invoices and the cloud PDFs stay. Only the photos on this device go.
+3. Tap **Archive**. Job details, signatures and the cloud PDFs stay. Only the photos on this device go.
 
 An archived job shows a note at the top. PDFs made on the device after archiving have no photos, so send the cloud copy instead.
 `,

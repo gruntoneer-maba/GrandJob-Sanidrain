@@ -13,7 +13,7 @@ const ITERATIONS = 200000;
 
 // Settings that belong to "company setup" (copied to another engineer's phone),
 // including the client companies and their report layouts.
-export const SETUP_KV = ['company', 'clients', 'terms', 'smtp', 'emailTemplate', 'surveyEmailTemplate', 'engineers', 'materialFields', 'pin', 'backup', 'setupDone', 'expenseSettings', 'stockSettings', 'syncSettings', 'invoicing'];
+export const SETUP_KV = ['company', 'clients', 'terms', 'smtp', 'emailTemplate', 'surveyEmailTemplate', 'engineers', 'materialFields', 'pin', 'backup', 'setupDone', 'expenseSettings', 'stockSettings', 'syncSettings'];
 // Never restored onto another phone: which engineer uses *this* phone.
 const DEVICE_KV = ['installId', 'licence', 'syncKey', 'hqEndorsed', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'reportCloud', 'reportCloudAuth', 'reportCloudQueue', 'syncSeen', 'syncSeeded', 'expenseEngineerId'];
 
@@ -103,10 +103,10 @@ export function describeBackup(meta) {
 // ---------------------------------------------------------------------------
 
 export async function collectSnapshot(db, { includePhotos = true, appVersion = '' } = {}) {
-  const [jobs, materials, movements, expenses, requests, events, kv, blobRecs, tools, customers, contracts, invoices, jobsums] = await Promise.all([
+  const [jobs, materials, movements, expenses, requests, events, kv, blobRecs, tools, customers, contracts, jobsums] = await Promise.all([
     db.all('jobs'), db.all('materials'), db.all('movements'), db.all('expenses').catch(() => []),
     db.all('requests').catch(() => []), db.all('events').catch(() => []), db.kvAll(), db.all('blobs'),
-    db.all('tools').catch(() => []), db.all('customers').catch(() => []), db.all('contracts').catch(() => []), db.all('invoices').catch(() => []), db.all('jobsums').catch(() => []),
+    db.all('tools').catch(() => []), db.all('customers').catch(() => []), db.all('contracts').catch(() => []), db.all('jobsums').catch(() => []),
   ]);
   const blobs = [];
   for (const rec of blobRecs) {
@@ -120,7 +120,7 @@ export async function collectSnapshot(db, { includePhotos = true, appVersion = '
     meta: {
       app: APP_ID, format: FORMAT_VERSION, appVersion, createdAt: new Date().toISOString(),
       includesPhotos: includePhotos,
-      stores: { jobs, materials, movements, expenses, requests, events, tools, customers, contracts, invoices, jobsums },
+      stores: { jobs, materials, movements, expenses, requests, events, tools, customers, contracts, jobsums },
       kv: kvOut,
     },
     blobs,
@@ -140,7 +140,7 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
   };
   const kv = meta.kv || {};
   if (mode === 'all') {
-    await db.clear(['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'invoices', 'jobsums']);
+    await db.clear(['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'jobsums']);
     const keepDevice = {};
     for (const k of DEVICE_KV) keepDevice[k] = await db.get(k);
     await db.clear(['kv']);
@@ -150,7 +150,7 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
     await db.bulkPut('expenses', meta.stores?.expenses || []);
     await db.bulkPut('requests', meta.stores?.requests || []);
     await db.bulkPut('events', meta.stores?.events || []);
-    for (const st of ['tools', 'customers', 'contracts', 'invoices', 'jobsums']) await db.bulkPut(st, meta.stores?.[st] || []);
+    for (const st of ['tools', 'customers', 'contracts', 'jobsums']) await db.bulkPut(st, meta.stores?.[st] || []);
     await db.bulkPut('blobs', blobs.map(toBlob));
     await db.bulkKv({ ...kv, ...Object.fromEntries(Object.entries(keepDevice).filter(([, v]) => v !== undefined)) });
   } else {

@@ -6,7 +6,6 @@
 // job is started from it.
 import { db } from './db.js';
 import { pickCustomer, saveCustomerFromJob } from './views-customers.js';
-import { invoiceButtons, wireInvoiceButtons } from './views-invoices.js';
 import { shareJobSummary, removeJobSummary } from './hq.js';
 import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
@@ -617,7 +616,6 @@ async function viewSurveySummary(job) {
         ${await cloudButton(job, 'survey')}
         ${jobStarted ? `<button class="btn primary block" data-go="/job/${h(job.id)}">Open the job</button>` : ''}
       </div>
-      ${await invoiceButtons(job, { quote: true })}
       ${jobStarted ? '' : '<p style="text-align:center;margin-top:18px"><button class="link" id="reopen">Reopen the survey to change it (admin)</button></p>'}
     </main>
     ${jobStarted ? '' : '<div class="actions"><div class="fab-row"><button class="btn go" id="start">Start the job</button></div></div>'}`);
@@ -625,7 +623,6 @@ async function viewSurveySummary(job) {
   $('#share').onclick = () => shareReport(job, 'survey');
   $('#save').onclick = () => savePdfAs(job, 'survey');
   wireCloudButton(job, 'survey');
-  wireInvoiceButtons(job);
   $('#start')?.addEventListener('click', () => startJob(job));
   $('#reopen')?.addEventListener('click', async () => {
     if (!(await requireAdmin('Enter the admin PIN to reopen a signed survey.'))) return;

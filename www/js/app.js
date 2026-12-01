@@ -5,7 +5,6 @@ import { db, requestPersistentStorage } from './db.js';
 import { pickCustomer, saveCustomerFromJob, viewCustomers, viewCustomer } from './views-customers.js';
 import { viewVisits, viewContract, visitSigned, scheduleReminders, listenForReminderTaps } from './views-visits.js';
 import { dueCount } from './contracts.js';
-import { invoiceButtons, wireInvoiceButtons } from './views-invoices.js';
 import { shareJobSummary, removeJobSummary } from './hq.js';
 import { hqStatus } from './stock-service.js';
 import { settings, formatMoney } from './settings.js';
@@ -663,7 +662,6 @@ async function viewSignedJob(job) {
         <button class="btn block" id="save">Save PDF to…</button>
         ${await cloudButton(job, 'job')}
       </div>
-      ${await invoiceButtons(job)}
       <p style="text-align:center;margin-top:18px"><button class="link" id="del" style="color:var(--red)">Delete this job (admin)</button></p>
     </main>
     <div class="actions"><div class="fab-row"><button class="btn go" id="email">Email the report</button></div></div>`);
@@ -671,7 +669,6 @@ async function viewSignedJob(job) {
   $('#share').onclick = () => shareReport(job);
   $('#save').onclick = () => savePdfAs(job);
   wireCloudButton(job, 'job');
-  wireInvoiceButtons(job);
   $('#del').onclick = async () => {
     if (!(await requireAdmin('Enter the admin PIN to delete a signed job.'))) return;
     if (!(await ask({ title: 'Delete this signed job?', text: 'The report, photos and signatures are removed from this device. Stock used is not put back.', ok: 'Delete job', danger: true }))) return;
