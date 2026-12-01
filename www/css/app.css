@@ -566,3 +566,31 @@ label.chip:has(input:focus-visible) { outline: 3px solid var(--focus, #7aa7ff); 
 .inv-nums { display: grid; grid-template-columns: 1fr 1.3fr 1fr auto; gap: 8px; align-items: end; margin-top: 8px; }
 .inv-nums label span { display: block; font-size: 12px; font-weight: 700; color: var(--grey, #5a6b82); margin-bottom: 2px; }
 .inv-nums .icon-btn { min-width: 44px; min-height: 44px; }
+
+/* HQ dashboard */
+main.hq { max-width: 1280px; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+@media (min-width: 640px) { .tiles { grid-template-columns: repeat(4, 1fr); } }
+.tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 14px; border-radius: 16px; border: 0; background: var(--paper); box-shadow: 0 1px 3px rgba(0,0,0,.08); font: inherit; color: var(--ink); cursor: pointer; border-left: 5px solid var(--navy, #01306E); min-height: 84px; }
+.tile:hover { box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+.tile-n { font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--navy, #01306E); word-break: break-word; }
+.tile-l { font-size: 13px; font-weight: 600; color: var(--grey, #5a6b82); }
+.tile.warn { border-left-color: #E8A000; }
+.tile.warn .tile-n { color: #8a5a00; }
+.tile.bad { border-left-color: var(--red); }
+.tile.bad .tile-n { color: var(--red); }
+.hq-grid { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
+.hq-grid .card { margin: 0; }
+@media (min-width: 900px) { .hq-grid { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 1240px) { .hq-grid { grid-template-columns: 1fr 1fr 1fr; } }
+.bars { display: flex; align-items: flex-end; gap: 4px; height: 140px; padding-top: 8px; margin-bottom: 12px; }
+.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.bar-col .hbar { width: 100%; max-width: 26px; background: var(--navy, #01306E); border-radius: 5px 5px 0 0; min-height: 2px; }
+.bar-col:last-child .hbar { background: var(--red); }
+.bar-n { font-size: 11px; font-weight: 700; color: var(--ink); min-height: 14px; }
+.bar-l { font-size: 10px; color: var(--grey, #5a6b82); text-align: center; line-height: 1.15; margin-top: 3px; }
+table.mini { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.mini th { text-align: left; font-size: 12px; color: var(--grey, #5a6b82); font-weight: 700; padding: 4px 6px; border-bottom: 2px solid var(--line); }
+table.mini td { padding: 6px; border-bottom: 1px solid var(--line); }
+table.mini th:not(:first-child), table.mini td:not(:first-child) { text-align: right; }
+.pill.ok { background: #DDF3E4; color: #135A2A; }

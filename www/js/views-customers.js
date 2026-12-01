@@ -146,9 +146,10 @@ export async function viewCustomer(id) {
   $('#save').onclick = async () => {
     collect();
     if (!c.name) { toast('Add the customer’s name.'); return; }
+    const here = location.hash;
     await putCustomer(c);
     toast('Saved');
-    go(isNew ? `/customer/${c.id}` : '/customers', { replace: isNew });
+    if (location.hash === here) go(isNew ? `/customer/${c.id}` : '/customers', { replace: isNew });
   };
   $('#newSurvey')?.addEventListener('click', async () => {
     collect();

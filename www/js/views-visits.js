@@ -104,9 +104,10 @@ export async function viewContract(id, customerId = '') {
     const next = collect();
     if (!next.customerId) { toast('Choose the customer.'); return; }
     if (!next.nextDue) { toast('Choose when the next visit is due.'); return; }
+    const here = location.hash;
     await putContract(next);
     toast(isNew ? `Saved. Next visit ${next.nextDue}` : 'Saved');
-    go('/visits');
+    if (location.hash === here) go('/visits');
   };
   $('#startNow')?.addEventListener('click', async () => { const next = collect(); await putContract(next); startVisit(next); });
 }
@@ -145,6 +146,7 @@ export async function startVisit(c) {
     workDone: '', notes: c.notes ? `Contract notes: ${c.notes}` : '', photos: [], materials: [], values, contractId: c.id,
   };
   await db.putJob(job);
+  (await import('./hq.js')).shareJobSummary(job);
   sessionStorage.setItem('gj.tab', 'todo');
   go(`/job/${job.id}`);
   return job;

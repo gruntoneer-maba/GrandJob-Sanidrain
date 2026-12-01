@@ -6,7 +6,7 @@ import { db } from './db.js';
 import { settings } from './settings.js';
 import { formatDateTime } from './report.js';
 import { vanId } from './stock.js';
-import { syncSoon } from './stock-service.js';
+import { syncSoon, canDoHq } from './stock-service.js';
 import { helpButton } from './views-help.js';
 import { isAdminUnlocked } from './admin-lock.js';
 import {
@@ -37,7 +37,7 @@ export async function viewMyTools() {
           <p class="hint">${lastCheck ? `Oldest check: ${h(formatDateTime(lastCheck))}.` : ''} Tap a tool to report a problem or hand it back.</p>`
         : '<p class="hint">No tools are booked out to you. HQ adds tools in Settings → Tool register.</p>'}
       </div>
-      ${isAdminUnlocked() ? '<p style="text-align:center"><button class="link" data-go="/admin/tools">Open the full tool register</button></p>' : ''}
+      ${isAdminUnlocked() && (await canDoHq()) ? '<p style="text-align:center"><button class="link" data-go="/admin/tools">Open the full tool register</button></p>' : ''}
     </main>
     ${mine.length ? '<div class="actions"><div class="fab-row"><button class="btn go" id="check">Check my tools</button></div></div>' : ''}`);
 
@@ -140,10 +140,11 @@ export async function adminTool(id) {
     const f = $('#f');
     const d = Object.fromEntries(new FormData(f));
     if (!d.name.trim()) { toast('Give the tool a name.'); f.elements.namedItem('name').focus(); return; }
+    const here = location.hash;
     const cur = await settings.currentEngineer();
     await putTool({ ...t, ...d, name: d.name.trim(), updatedBy: cur?.name ? `${cur.name} (admin)` : 'HQ' });
     toast(isNew ? 'Tool added' : `Saved${d.holder !== t.holder ? `: now with ${holderName(d.holder, engineers)}` : ''}`);
-    go('/admin/tools');
+    if (location.hash === here) go('/admin/tools');
   };
 }
 

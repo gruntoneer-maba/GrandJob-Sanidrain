@@ -8,7 +8,7 @@ import { matchesTrades, searchMatch } from './trades.js';
 import {
   stockSettings, saveStockSettings, syncSettings, saveSyncSettings, stockLevels, createRequest, approveRequest,
   rejectRequest, cancelRequest, runSync, syncConfigured, resolveFolder,
-  deviceKey, trustedDevices, blockDevice, acceptNewKey, syncAlerts, clearSyncAlerts,
+  deviceKey, trustedDevices, blockDevice, acceptNewKey, syncAlerts, clearSyncAlerts, hqStatus,
 } from './stock-service.js';
 import { keyFingerprint } from './stock-sync.js';
 import { PROVIDERS, providerReady, signIn, signOut, currentAuth } from './cloud-auth.js';
@@ -37,13 +37,14 @@ export async function syncStrip() {
 export function wireSyncStrip(redraw) {
   $('#syncNow')?.addEventListener('click', async () => {
     const b = $('#syncNow');
+    const here = location.hash;
     b.disabled = true;
     b.textContent = 'Syncing…';
     try {
       const r = await runSync();
       toast(r ? (r.imported ? `Synced: ${r.imported} new change${r.imported === 1 ? '' : 's'}` : 'Stock is up to date') : 'Stock sync isn’t set up on this device');
     } catch (e) { toast(friendlyError(e), 6000); }
-    redraw();
+    if (location.hash === here) redraw(); // not if the user has moved on meanwhile
   });
 }
 
@@ -207,9 +208,10 @@ export async function viewStockSync() {
   const connected = syncConfigured({ ...s, provider: chosen, enabled: true });
   const [devices, alerts, myKey] = connected ? await Promise.all([trustedDevices(), syncAlerts(), deviceKey()]) : [[], [], null];
   const myPrint = myKey ? await keyFingerprint(myKey.publicJwk) : '';
+  const hqNow = await hqStatus();
   const others = devices.filter((d) => d.id !== me.id).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const deviceRow = (d) => `<div class="line static">
-    <span class="line-main"><span class="line-name">${h(d.name || 'Unnamed device')}${d.blocked ? ' · <span class="neg">blocked</span>' : ''}</span>
+    <span class="line-main"><span class="line-name">${h(d.name || 'Unnamed device')}${d.hq ? ` <span class="pill">HQ${d.hq.name ? ` · ${h(d.hq.name)}` : ''}</span>` : ''}${d.blocked ? ' · <span class="neg">blocked</span>' : ''}</span>
       <span class="line-sub">${d.fingerprint ? `Key ${h(d.fingerprint)}` : 'Not signing yet (older version)'}${d.pendingFingerprint ? ` · <span class="neg">new key ${h(d.pendingFingerprint)} waiting</span>` : ''}</span></span>
     <span class="line-right">${d.pendingFingerprint ? `<button class="link" data-accept="${h(d.id)}">Accept new key</button> ` : ''}<button class="link" data-block="${h(d.id)}" data-on="${d.blocked ? '0' : '1'}">${d.blocked ? 'Unblock' : 'Block'}</button></span></div>`;
 
@@ -257,7 +259,8 @@ export async function viewStockSync() {
 
       ${connected ? `<div class="card" id="security">
         <h2>Security</h2>
-        <p class="hint">Every stock record is signed by the device that made it. Records changed by hand, made up, or sent in another device’s name are ignored and listed here. This device’s key: <strong>${h(myPrint)}</strong>.</p>
+        <p class="hint">Every stock record is signed by the device that made it. Records changed by hand, made up, or sent in another device’s name are ignored and listed here. This device’s key: <strong>${h(myPrint)}</strong>${hqNow.me ? ` · <span class="pill">HQ device for ${h(hqNow.name)}</span>` : ''}.</p>
+        <p class="hint">${hqNow.mode ? 'HQ devices are set up: approving requests, warehouse stock, the materials list and tool bookings are only accepted from HQ devices.' : 'No HQ devices yet: any device with the admin PIN can approve requests and change stock. Give the office devices an HQ activation code to lock that down.'}</p>
         ${alerts.length ? `<div class="alerts">${alerts.map((a) => `<p class="error-text">${h(a.text)} <span class="hint">(${h(ago(a.at))})</span></p>`).join('')}</div>
           <button class="link" id="clearAlerts">Clear warnings</button>` : '<p class="hint"><strong>No warnings.</strong></p>'}
         ${others.length ? `<h3 style="margin:14px 0 4px">Devices in the folder</h3><div class="lines">${others.map(deviceRow).join('')}</div>
@@ -265,27 +268,29 @@ export async function viewStockSync() {
       </div>` : ''}
     </main>`);
 
-  $('#clearAlerts')?.addEventListener('click', async () => { await clearSyncAlerts(); viewStockSync(); });
+  const here = location.hash;
+  const again = () => { if (location.hash === here) viewStockSync(); }; // only if still on this screen
+  $('#clearAlerts')?.addEventListener('click', async () => { await clearSyncAlerts(); again(); });
   $$('[data-accept]').forEach((b) => b.addEventListener('click', async () => {
     if (!(await requireAdmin())) return;
     if (!(await ask({ title: 'Accept the new key?', text: 'Only if you know this device was reset or replaced. Its records signed with the new key will then be accepted.', ok: 'Accept' }))) return;
     await acceptNewKey(b.dataset.accept);
     try { await runSync(); } catch { /* shown below */ }
-    viewStockSync();
+    again();
   }));
   $$('[data-block]').forEach((b) => b.addEventListener('click', async () => {
     if (!(await requireAdmin())) return;
     const on = b.dataset.on === '1';
     if (on && !(await ask({ title: 'Block this device?', text: 'Its new stock records will be ignored on this device. Records already in are kept.', ok: 'Block' }))) return;
     await blockDevice(b.dataset.block, on);
-    viewStockSync();
+    again();
   }));
 
   const save = async () => { await saveStockSettings({ ...ss, mode: $('input[name=mode]:checked').value }); };
   $$('input[name=mode]').forEach((r) => r.addEventListener('change', async () => { await save(); toast('Saved'); }));
   $$('input[name=provider]').forEach((r) => r.addEventListener('change', async () => {
     await saveSyncSettings({ provider: r.value, enabled: false, folder: null, folderId: '', path: '', pathRoot: '', link: '', localFolder: '' });
-    viewStockSync();
+    again();
   }));
   $('#devName').addEventListener('change', async (e) => { await db.set('deviceName', e.target.value.trim()); forgetDeviceCache(); toast('Saved'); });
   $('#signin')?.addEventListener('click', async () => {
@@ -293,9 +298,9 @@ export async function viewStockSync() {
       const a = await signIn(chosen);
       toast(`Signed in${a.account ? ` as ${a.account}` : ''}`);
     } catch (e) { toast(friendlyError(e), 7000); }
-    viewStockSync();
+    again();
   });
-  $('#signout')?.addEventListener('click', async () => { await signOut(); await saveSyncSettings({ enabled: false }); viewStockSync(); });
+  $('#signout')?.addEventListener('click', async () => { await signOut(); await saveSyncSettings({ enabled: false }); again(); });
   $('#connect')?.addEventListener('click', async () => {
     const input = $('#folderInput').value.trim();
     if (!input) { toast('Paste the shared folder link first.'); return; }
@@ -310,7 +315,7 @@ export async function viewStockSync() {
     } catch (e) {
       toast(friendlyError(e), 8000);
     }
-    viewStockSync();
+    again();
   });
   $('#pickFolder')?.addEventListener('click', async () => {
     const folder = await window.GrandJobDesktop.chooseFolder({ title: 'Choose the shared GrandJob Sanidrain stock folder' });
@@ -320,19 +325,19 @@ export async function viewStockSync() {
       const r = await runSync();
       toast(r ? `Connected. ${r.devices} device${r.devices === 1 ? '' : 's'} in the folder.` : 'Connected');
     } catch (e) { toast(friendlyError(e), 8000); }
-    viewStockSync();
+    again();
   });
   $('#syncNow2')?.addEventListener('click', async () => {
     try {
       const r = await runSync();
       toast(r ? (r.imported ? `Synced: ${r.imported} new change${r.imported === 1 ? '' : 's'}` : 'Stock is up to date') : 'Nothing to sync');
     } catch (e) { toast(friendlyError(e), 8000); }
-    viewStockSync();
+    again();
   });
   $('#stop')?.addEventListener('click', async () => {
     if (!(await ask({ title: 'Stop syncing stock on this device?', text: 'Stock already on this device stays. Other devices keep syncing.', ok: 'Stop syncing' }))) return;
     await saveSyncSettings({ enabled: false });
-    viewStockSync();
+    again();
   });
 }
 

@@ -36,7 +36,9 @@ export function cleanEvents(events) {
       ok = str(d.id) && (d.name === undefined || str(d.name, 500));
     } else if (ok && e.type === 'request') {
       ok = str(d.id) && (d.items === undefined || Array.isArray(d.items));
-    } else if (ok && (e.type === 'tool' || e.type === 'customer' || e.type === 'contract')) {
+    } else if (ok && e.type === 'endorse') {
+      ok = Array.isArray(d.ids) && d.ids.length <= 100000 && d.ids.every((x) => str(x, 300));
+    } else if (ok && (e.type === 'tool' || e.type === 'customer' || e.type === 'contract' || e.type === 'jobsum')) {
       ok = str(d.id) && (d.name === undefined || d.name === '' || str(d.name, 500)) && JSON.stringify(d).length < 100000;
     } else ok = false;
     if (ok) good.push(e); else dropped++;
@@ -125,6 +127,42 @@ export async function checkRecords(events, trust, known = new Map()) {
   return { good, refused, changed, unsigned };
 }
 
+// ---------------------------------------------------------------------------
+// HQ-only records. Once any HQ device is known, these are accepted only when
+// signed by an HQ device (one activated with an HQ code):
+//   materials list edits; stock moves other than "used on a job";
+//   decisions on van requests; new tools, tool bookings and tool details.
+// Engineers can still: use stock on jobs, ask for and cancel van requests,
+// report tool faults, check tools, hand tools back, and anything to do with
+// customers, repeat visits and their own jobs.
+// ---------------------------------------------------------------------------
+
+const TOOL_FIELDS_ANYONE = new Set(['status', 'notes', 'checkedAt', 'checkedBy', 'lastUsedAt', 'lastJobRef', 'updatedAt', 'updatedBy', 'holder']);
+
+export function needsHq(e, prev = null) {
+  const d = e.data || {};
+  switch (e.type) {
+    case 'material':
+    case 'endorse':
+      return true;
+    case 'move':
+      return !(d.reason === 'job' && Number(d.delta) < 0 && d.jobId);
+    case 'request':
+      return !['requested', 'cancelled'].includes(d.status);
+    case 'tool': {
+      if (d.deleted || !prev) return true;
+      if (d.holder !== prev.holder && d.holder !== 'warehouse') return true;
+      if (d.status === 'retired' && prev.status !== 'retired') return true;
+      for (const k of new Set([...Object.keys(d), ...Object.keys(prev)])) {
+        if (!TOOL_FIELDS_ANYONE.has(k) && JSON.stringify(d[k] ?? null) !== JSON.stringify(prev[k] ?? null)) return true;
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
 /**
  * One sync round.
  * store: {deviceId, deviceName, eventsToPublish(present), importEvents(events) → count,
@@ -133,7 +171,12 @@ export async function checkRecords(events, trust, known = new Map()) {
  *         trust?: {get(), set()}               pinned keys: deviceId → {jwk, name, firstSeen, blocked}
  *         knownSigs?(): Map id → sig           records this device already has
  *         idsFrom?(deviceId): [id]              that device's records this device has
- *         saveSigs?(events)                    remember signatures added to own records}
+ *         saveSigs?(events)                    remember signatures added to own records
+ *         licenceCode?                         this device's activation code (shared, so others can see if it's HQ)
+ *         myHq?: {name}                        set when this device is an HQ device
+ *         checkLicence?(code, jwk) → {name}|null  is that an HQ code for that key?
+ *         current?(type, id)                   the saved version of a tool (to see what an edit changed)
+ *         endorsed?() → Set                    older records HQ has vouched for}
  */
 export async function syncOnce(adapter, store) {
   const own = `${store.deviceId}${FILE_SUFFIX}`;
@@ -144,12 +187,16 @@ export async function syncOnce(adapter, store) {
   const seen = { ...(await store.seen.get()) };
   const trust = { ...((await store.trust?.get()) || {}) };
   if (store.key) trust[store.deviceId] = { ...trust[store.deviceId], jwk: store.key.publicJwk, name: store.deviceName || trust[store.deviceId]?.name || '', self: true };
+  if (store.key && store.myHq) trust[store.deviceId] = { ...trust[store.deviceId], hq: store.myHq, licence: store.licenceCode };
+  else if (store.key && trust[store.deviceId]) delete trust[store.deviceId].hq;
+  const endorsed = (await store.endorsed?.()) || new Set();
   const known = (await store.knownSigs?.()) || new Map();
   let imported = 0;
   const problems = [];
   const alerts = [];
-  for (const f of others) {
-    if (seen[f.name] && seen[f.name] === f.modified) continue;
+  // Pass 1: read the files that changed, and learn their keys and HQ codes.
+  const docs = [];
+  const readFile = async (f) => {
     try {
       const text = await adapter.read(f);
       if (text.length > MAX_FILE) throw new Error('file is too large to be a GrandJob Sanidrain sync file');
@@ -173,9 +220,56 @@ export async function syncOnce(adapter, store) {
       trust[fileDevice] ||= { name: '', firstSeen: new Date().toISOString() };
       if (str(doc.deviceName, 120)) trust[fileDevice].name = doc.deviceName;
       trust[fileDevice].lastFile = f.modified;
+      trust[fileDevice].lastSeen = new Date().toISOString();
+      // HQ codes offered by this file (its own, and those of devices it passes on for).
+      const lic = { ...(obj(doc.licences) ? doc.licences : {}) };
+      if (str(doc.licence, 2000)) lic[fileDevice] = doc.licence;
+      if (store.checkLicence) {
+        for (const [id, code] of Object.entries(lic)) {
+          if (!str(code, 2000) || !trust[id]?.jwk || trust[id].hq || trust[id].self) continue;
+          const hq = await store.checkLicence(code, trust[id].jwk);
+          if (hq) trust[id] = { ...trust[id], hq, licence: code };
+        }
+      }
       const { events, dropped } = cleanEvents(doc.events);
       if (dropped) problems.push(`${f.name}: ${dropped} damaged change${dropped === 1 ? '' : 's'} skipped`);
+      docs.push({ f, doc, fileDevice, who, events });
+    } catch (e) {
+      problems.push(`${f.name}: ${e.message || e}`);
+    }
+  };
+  const changed = others.filter((f) => !(seen[f.name] && seen[f.name] === f.modified));
+  for (const f of changed) await readFile(f);
+
+  // HQ's endorsements of older records. If new ones arrived, read every file
+  // again, so records refused before are looked at once more.
+  let newEndorsement = false;
+  for (const { events } of docs) {
+    for (const e of events) {
+      if (e.type !== 'endorse' || !trust[e.deviceId]?.hq || !(await verifyEvent(e, trust[e.deviceId].jwk))) continue;
+      for (const id of e.data.ids) if (!endorsed.has(id)) { endorsed.add(id); newEndorsement = true; }
+    }
+  }
+  if (newEndorsement) for (const f of others) if (!changed.includes(f)) await readFile(f);
+
+  // Pass 2: check every record, then take in the good ones.
+  const hqMode = Object.values(trust).some((t) => t.hq);
+  for (const { f, fileDevice, who, events } of docs) {
+    try {
       const check = await checkRecords(events, trust, known);
+      if (hqMode) {
+        const keep = [];
+        let notHq = 0;
+        for (const e of check.good) {
+          if (!trust[e.deviceId]?.hq && !endorsed.has(e.id)) {
+            const prev = e.type === 'tool' && store.current ? await store.current('tool', e.data.id) : null;
+            if (needsHq(e, prev)) { notHq++; continue; }
+          }
+          keep.push(e);
+        }
+        if (notHq) alerts.push(`${who(fileDevice)}: ${notHq} change${notHq === 1 ? '' : 's'} only HQ can make ${notHq === 1 ? 'was' : 'were'} ignored (approving requests, warehouse stock, the materials list or tool bookings). That device isn’t an HQ device.`);
+        check.good = keep;
+      }
       if (check.refused) alerts.push(`${who(fileDevice)}: ${check.refused} stock record${check.refused === 1 ? '' : 's'} failed the security check and ${check.refused === 1 ? 'was' : 'were'} ignored (changed by hand, made up, or from a blocked device).`);
       if (check.changed) alerts.push(`${who(fileDevice)}: ${check.changed} record${check.changed === 1 ? ' was' : 's were'} changed after being made. The original ${check.changed === 1 ? 'record is' : 'records are'} kept.`);
       if (store.idsFrom && trust[fileDevice]?.jwk) {
@@ -183,6 +277,8 @@ export async function syncOnce(adapter, store) {
         const missing = (await store.idsFrom(fileDevice)).filter((id) => !inFile.has(id)).length;
         if (missing) alerts.push(`${who(fileDevice)}: ${missing} of its records ${missing === 1 ? 'is' : 'are'} missing from its file (deleted?). This device still has ${missing === 1 ? 'it' : 'them'}.`);
       }
+      // Endorsements first, so the records they vouch for go in together.
+      check.good.sort((x, y) => (y.type === 'endorse') - (x.type === 'endorse'));
       imported += await store.importEvents(check.good);
       for (const e of check.good) known.set(e.id, e.sig || '');
       seen[f.name] = f.modified;
@@ -211,9 +307,12 @@ export async function syncOnce(adapter, store) {
     if (fresh.length && store.saveSigs) await store.saveSigs(fresh);
     for (const e of events) if (e.deviceId !== store.deviceId && trust[e.deviceId]?.jwk) keys[e.deviceId] = trust[e.deviceId].jwk;
   }
+  const licences = {};
+  for (const id of Object.keys(keys)) if (trust[id]?.licence) licences[id] = trust[id].licence;
   await adapter.write(own, JSON.stringify({
     format: FORMAT, app: APP, deviceId: store.deviceId, deviceName: store.deviceName || '',
     ...(store.key ? { deviceKey: store.key.publicJwk, keys } : {}),
+    ...(store.licenceCode ? { licence: store.licenceCode, licences } : {}),
     updatedAt: new Date().toISOString(), events,
   }));
 

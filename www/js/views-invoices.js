@@ -12,6 +12,7 @@ import {
 import { shareFile, saveCopyAs, canSendSmtp } from './native.js';
 import { formatDate } from './report-kit.js';
 import { requireAdmin } from './admin-lock.js';
+import { canDoHq } from './stock-service.js';
 import { h, $, $$, render, go, bar, toast, ask, sheet, friendlyError } from './ui.js';
 
 const saveBar = (label = 'Save') => `<div class="actions"><div class="fab-row"><button class="btn go" id="save">${h(label)}</button></div></div>`;
@@ -19,6 +20,7 @@ const splitEmails = (s) => String(s || '').split(/[\s,;]+/).map((x) => x.trim())
 
 /** Buttons for a job's invoices and quotes (on the signed job and the survey summary). */
 export async function invoiceButtons(job, { quote = false } = {}) {
+  if (!(await canDoHq())) return '';
   const docs = (await db.invoicesFor(job.id)).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
   const cur = (await settings.company()).currency;
   return `<div class="card"><h2>Invoices and quotes</h2>

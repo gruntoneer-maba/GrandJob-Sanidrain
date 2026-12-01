@@ -46,9 +46,9 @@ def type_pin(page, pin):
     for d in pin:
         page.click(f'.pin-keys [data-k="{d}"]')
 
-def restore(page, mode):
+def restore(page, mode, hq=False):
     page.goto(APP)
-    activate(page)
+    activate(page, 'HQ office' if hq else 'Engineer phone', hq=hq)
     with page.expect_file_chooser() as fc:
         page.click('#restore')
     fc.value.set_files(os.path.join(OUT, 'e2e.gjbackup'))
@@ -77,7 +77,7 @@ with sync_playwright() as p:
 
     # ---------- HQ PC: switch on warehouse + vans and connect the shared folder
     hq = device(b, 1280, 800)
-    restore(hq, 'all')
+    restore(hq, 'all', hq=True)
     hq.goto(APP + '#/admin/sync')
     type_pin(hq, PIN)
     hq.check('input[name=mode][value=locations]')
@@ -107,8 +107,10 @@ with sync_playwright() as p:
     eng.click('#pickFolder')
     expect(eng.locator('#toast')).to_contain_text('2 devices', timeout=10000)
     eng.goto(APP + '#/admin/materials')
-    expect(eng.locator('.line', has_text='RatStop non-return valve 150mm')).to_contain_text('14 each')
-    print('engineer sees HQ stock OK')
+    # HQ's code reached the engineer's phone: the materials list is HQ only now
+    expect(eng.locator('main')).to_contain_text('Only HQ devices can do this')
+    expect(eng.locator('main')).to_contain_text('HQ office')
+    print('engineer sees HQ is HQ OK')
 
     # ---------- Engineer requests 3 RatStops for the van
     eng.goto(APP + '#/settings')
@@ -234,6 +236,25 @@ with sync_playwright() as p:
     eng.goto(APP + '#/customers')
     expect(eng.locator('#list')).to_contain_text('Tesco Blanchardstown')
     print('tools and customers synced OK')
+
+    # ---------- HQ devices: the engineer's phone can't use HQ screens; HQ sees the dashboard
+    eng.goto(APP + '#/admin/requests')
+    if eng.locator('.pin-keys').count():
+        type_pin(eng, PIN)
+    expect(eng.locator('main')).to_contain_text('Only HQ devices can do this', timeout=10000)
+    eng.goto(APP + '#/settings')
+    expect(eng.locator('main')).not_to_contain_text('Tool register')
+    expect(eng.locator('#becomeHq')).to_be_visible()
+    hq.goto(APP + '#/admin/hq')
+    if hq.locator('.pin-keys').count():
+        type_pin(hq, PIN)
+    expect(hq.locator('.tiles')).to_contain_text('Signed today')
+    expect(hq.locator('#today')).to_contain_text('Ciara Walsh')
+    expect(hq.locator('main')).to_contain_text('HQ device for HQ office')
+    hq.screenshot(path=os.path.join(SHOTS, '56-hq-dashboard.png'), full_page=True)
+    hq.goto(APP + '#/admin/sync')
+    expect(hq.locator('#security')).to_contain_text('HQ devices are set up')
+    print('HQ devices and dashboard OK')
     b.close()
 
 if errors:

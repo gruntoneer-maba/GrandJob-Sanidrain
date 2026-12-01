@@ -324,3 +324,83 @@ test('records passed on for a device with no file keep its signature and key', a
   assert.equal(r.imported, 1);
   assert.deepEqual(r.alerts, []);
 });
+
+// ---------------------------------------------------------------- HQ devices
+
+test('once there is an HQ device, only HQ devices can approve, change warehouse stock, the catalogue or tool bookings', async () => {
+  const { needsHq, sameKey } = await import('../www/js/stock-sync.js');
+  // A stand-in for the activation-code check: "HQ" when the file's licence names the key.
+  const checkLicence = async (code, jwk) => (code === `HQ:${jwk.x}` ? { name: 'Mary – Operations director' } : null);
+  const shared = folder();
+  const hqPhone = await signedDevice('hq-phone', 'Mary’s phone');
+  const hqPc = await signedDevice('hq-pc', 'Office PC');
+  const eng = await signedDevice('eng', 'John – Van 2');
+  for (const d of [hqPhone, hqPc, eng]) { d.store.checkLicence = checkLicence; d.store.endorsed = async () => d.endorsed || new Set(); d.store.current = async (type, id) => d.tools?.get(id) || null; }
+  hqPhone.store.myHq = { name: 'Mary – Operations director' }; hqPhone.store.licenceCode = `HQ:${hqPhone.store.key.publicJwk.x}`;
+  hqPc.store.myHq = { name: 'Mary – Operations director' }; hqPc.store.licenceCode = `HQ:${hqPc.store.key.publicJwk.x}`;
+  eng.store.licenceCode = 'plain-engineer-code';
+
+  // Before any HQ device exists, the engineer's approval was accepted (older behaviour).
+  eng.add({ id: 'old-approve', type: 'move', data: { id: 'old-approve', materialId: 'bait', delta: 4, location: WAREHOUSE, reason: 'delivery' } });
+  await syncOnce(shared.adapter, eng.store);
+
+  // Mary's phone and PC are both HQ; the phone adds warehouse stock.
+  hqPhone.add({ id: 'delivery', type: 'move', data: { id: 'delivery', materialId: 'bait', delta: 20, location: WAREHOUSE, reason: 'delivery' } });
+  hqPhone.endorsed = new Set(['old-approve']); // what endorseOnce would vouch for
+  hqPhone.add({ id: 'endorse:hq-phone:1', type: 'endorse', data: { id: 'endorse-hq-phone', ids: ['old-approve'] } });
+  await syncOnce(shared.adapter, hqPhone.store);
+  let r = await syncOnce(shared.adapter, hqPc.store);
+  assert.deepEqual(r.alerts, []);
+  assert.equal(hqPc.stock().get('bait').total, 24, 'HQ phone delivery and the older engineer record both count');
+  assert.ok(hqPc.trust()['hq-phone'].hq, 'the PC knows the phone is HQ too');
+
+  // Now the engineer (who knows the PIN) tries HQ things: warehouse stock and a catalogue edit.
+  eng.add({ id: 'fake-delivery', type: 'move', data: { id: 'fake-delivery', materialId: 'bait', delta: 50, location: WAREHOUSE, reason: 'delivery' } });
+  eng.add({ id: 'cat', type: 'material', data: { id: 'bait', name: 'Bait', price: 0 } });
+  // ...and normal engineer things: stock used on a job, a van request.
+  eng.add({ id: 'used', type: 'move', data: { id: 'used', materialId: 'bait', delta: -2, location: vanId('john'), reason: 'job', jobId: 'j1' } });
+  eng.add({ id: 'req', type: 'request', data: { id: 'req', status: 'requested', items: [], updatedAt: '2026-12-01T10:00:00Z' } });
+  await syncOnce(shared.adapter, eng.store);
+  r = await syncOnce(shared.adapter, hqPc.store);
+  assert.ok(r.alerts.some((a) => /John – Van 2: 2 changes only HQ can make were ignored/.test(a)), r.alerts);
+  assert.equal(hqPc.stock().get('bait').total, 22, 'job usage counts, the fake delivery does not');
+
+  // Copying an HQ code into the engineer's file doesn't make it HQ: the code names the HQ key.
+  eng.store.licenceCode = hqPhone.store.licenceCode;
+  eng.add({ id: 'fake2', type: 'move', data: { id: 'fake2', materialId: 'bait', delta: 9, location: WAREHOUSE, reason: 'delivery' } });
+  await syncOnce(shared.adapter, eng.store);
+  r = await syncOnce(shared.adapter, hqPc.store);
+  assert.ok(r.alerts.some((a) => /only HQ can make/.test(a)));
+  assert.equal(hqPc.stock().get('bait').total, 22);
+  assert.ok(!hqPc.trust().eng.hq);
+
+  // Tools: engineers may report faults, check and hand back; not book tools out or rename them.
+  const prev = { id: 't1', name: 'Jetter', holder: vanId('john'), status: 'ok', serial: 'A1' };
+  assert.equal(needsHq({ type: 'tool', data: { ...prev, status: 'repair', notes: 'leak' } }, prev), false);
+  assert.equal(needsHq({ type: 'tool', data: { ...prev, holder: 'warehouse' } }, prev), false);
+  assert.equal(needsHq({ type: 'tool', data: { ...prev, holder: vanId('ciara') } }, prev), true);
+  assert.equal(needsHq({ type: 'tool', data: { ...prev, serial: 'B2' } }, prev), true);
+  assert.equal(needsHq({ type: 'tool', data: prev }, null), true, 'new tools come from HQ');
+  assert.equal(needsHq({ type: 'request', data: { status: 'approved' } }), true);
+  assert.equal(needsHq({ type: 'customer', data: { id: 'c' } }), false);
+  assert.ok(sameKey);
+});
+
+test('a record refused before HQ vouched for it is taken in once the endorsement arrives', async () => {
+  const checkLicence = async (code, jwk) => (code === `HQ:${jwk.x}` ? { name: 'Mary' } : null);
+  const shared = folder();
+  const pc = await signedDevice('pc', 'Office PC');
+  const phone = await signedDevice('phone', 'Mary’s phone');
+  const eng = await signedDevice('eng', 'John');
+  for (const d of [pc, phone, eng]) { d.store.checkLicence = checkLicence; d.store.endorsed = async () => new Set(); }
+  for (const d of [pc, phone]) { d.store.myHq = { name: 'Mary' }; d.store.licenceCode = `HQ:${d.store.key.publicJwk.x}`; }
+  eng.add({ id: 'old', type: 'move', data: { id: 'old', materialId: 'bait', delta: 4, location: WAREHOUSE, reason: 'delivery' } });
+  await syncOnce(shared.adapter, eng.store);
+  await syncOnce(shared.adapter, pc.store); // PC is HQ: the old record is refused for now
+  assert.equal(pc.stock().get('bait'), undefined);
+  phone.add({ id: 'endorse:phone:1', type: 'endorse', data: { id: 'endorse-phone', ids: ['old'] } });
+  await syncOnce(shared.adapter, phone.store);
+  const r = await syncOnce(shared.adapter, pc.store); // eng's file hasn't changed, but is read again
+  assert.equal(pc.stock().get('bait').total, 4);
+  assert.ok(r.imported >= 2);
+});

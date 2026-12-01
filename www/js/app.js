@@ -6,6 +6,8 @@ import { pickCustomer, saveCustomerFromJob, viewCustomers, viewCustomer } from '
 import { viewVisits, viewContract, visitSigned, scheduleReminders, listenForReminderTaps } from './views-visits.js';
 import { dueCount } from './contracts.js';
 import { invoiceButtons, wireInvoiceButtons } from './views-invoices.js';
+import { shareJobSummary, removeJobSummary } from './hq.js';
+import { hqStatus } from './stock-service.js';
 import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
 import { formatDateTime } from './report.js';
@@ -15,7 +17,7 @@ import { viewMyTools, toolsUsedHtml, wireToolsUsed, recordToolUse } from './view
 import { hideSplash, onRestoredPhoto } from './native.js';
 import {
   h, $, $$, render, go, setRouter, runCleanups, onLeave, hideOverlays, bar, toast, ask, sheet,
-  uuid, friendlyError, ICON, combo, unitCombo, watchKeyboard, root, appEl, setRoot, isWide, setRouteHash,
+  uuid, friendlyError, ICON, combo, unitCombo, watchKeyboard, root, appEl, setRoot, isWide, setStaleCheck,
 } from './ui.js';
 import { getClient, allClients, termsFor } from './clients.js';
 import { sectionsFor, formHtml, wireForm, missingRequired, filledSections, displayValue, tableRows } from './forms.js';
@@ -43,11 +45,25 @@ const live = new Set();
 // Router
 // ---------------------------------------------------------------------------
 
+// One screen loads at a time. If another is asked for meanwhile, the one
+// loading is out of date: it stops drawing, and the newest one loads next.
+let routing = false;
+let routeAgain = false;
+setStaleCheck(() => routeAgain);
 async function route() {
+  if (routing) { routeAgain = true; hideOverlays(); return; }
+  routing = true;
+  try {
+    do { routeAgain = false; await routeOnce(); } while (routeAgain);
+  } finally {
+    routing = false;
+  }
+}
+
+async function routeOnce() {
   runCleanups();
   live.clear();
   hideOverlays();
-  setRouteHash(location.hash);
   const [, view = '', id = '', sub = ''] = (location.hash.slice(1) || '/').split('/');
   setRoot(appEl);
 
@@ -128,7 +144,8 @@ async function viewList({ selected = '' } = {}) {
     ? { cls: 'waiting', text: 'Backups aren’t set up yet. If this device is lost, so are your surveys and jobs.', btn: 'Set up' }
     : backup.lastError ? { cls: 'error', text: `Last backup had a problem: ${backup.lastError}`, btn: 'Check' } : null;
 
-  render(`${bar({ brand: true, settings: true, right: `<button class="icon-btn labelled" data-go="/expenses" aria-label="Expenses">${ICON.receipt}<span>Expenses</span></button>` })}
+  const hqDevice = (await hqStatus()).me;
+  render(`${bar({ brand: true, settings: true, right: `${hqDevice ? '<button class="icon-btn labelled" data-go="/admin/hq" aria-label="HQ dashboard"><span>HQ</span></button>' : ''}<button class="icon-btn labelled" data-go="/expenses" aria-label="Expenses">${ICON.receipt}<span>Expenses</span></button>` })}
     <main>
       ${nudge ? `<div class="sync ${nudge.cls}"><span>${h(nudge.text)}</span><button data-go="/admin/backup">${nudge.btn}</button></div>` : ''}
       ${visitsDue ? `<div class="sync waiting" id="visitsDue"><span>${visitsDue} repeat visit${visitsDue === 1 ? ' is' : 's are'} due this week</span><button data-go="/visits">See visits</button></div>` : ''}
@@ -444,6 +461,7 @@ async function viewJob(id) {
     deleted = true;
     clearTimeout(saveTimer);
     await db.deleteJob(job.id);
+    removeJobSummary(job.id);
     go('/', { replace: true });
   };
 
@@ -564,6 +582,7 @@ async function viewSign(id, who) {
       recordToolUse(job).catch(() => {});
       saveCustomerFromJob(job).catch(() => {});
       visitSigned(job).catch(() => {});
+      shareJobSummary(job);
       go(`/done/${job.id}`, { replace: true });
     } catch (e) {
       toast(friendlyError(e));
@@ -657,6 +676,7 @@ async function viewSignedJob(job) {
     if (!(await requireAdmin('Enter the admin PIN to delete a signed job.'))) return;
     if (!(await ask({ title: 'Delete this signed job?', text: 'The report, photos and signatures are removed from this device. Stock used is not put back.', ok: 'Delete job', danger: true }))) return;
     await db.deleteJob(job.id);
+    removeJobSummary(job.id);
     go('/', { replace: true });
   };
 }
@@ -694,12 +714,18 @@ async function start() {
   hideSplash();
   startAutoSync();
   listenForReminderTaps();
+  setTimeout(async () => {
+    // Share summaries of jobs made before the HQ dashboard existed (once).
+    if (await db.get('jobsumBackfill')) return;
+    for (const j of await db.allJobs()) await shareJobSummary(j);
+    await db.set('jobsumBackfill', new Date().toISOString());
+  }, 5000);
   setTimeout(() => scheduleReminders({ ask: true }), 3000);
   // When other devices' changes arrive, refresh the screens that show them.
   onSyncChange(() => {
     scheduleReminders();
     const [, v = '', page = ''] = location.hash.slice(1).split('/');
-    const stockScreen = v === 'van' || v === 'tools' || v === 'visits' || v === 'customers' || (v === 'admin' && ['materials', 'requests', 'tools'].includes(page));
+    const stockScreen = v === 'van' || v === 'tools' || v === 'visits' || v === 'customers' || (v === 'admin' && ['materials', 'requests', 'tools', 'hq'].includes(page));
     if (stockScreen && document.getElementById('modal').hidden) route();
   });
   setTimeout(() => maybeAutoBackup(), 4000);

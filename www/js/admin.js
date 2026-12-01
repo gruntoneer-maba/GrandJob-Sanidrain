@@ -5,6 +5,7 @@ import { db } from './db.js';
 import { settings, DEFAULT_TERMS, DEFAULT_EMAIL, DEFAULT_SURVEY_EMAIL, formatMoney } from './settings.js';
 import { adminClients, adminClient } from './admin-clients.js';
 import { adminCloud } from './admin-cloud.js';
+import { viewHq } from './views-hq.js';
 import { adminTools, adminTool } from './views-tools.js';
 import { viewInvoices, viewInvoice, adminInvoicing } from './views-invoices.js';
 import { toolWarnings } from './tools.js';
@@ -27,7 +28,8 @@ import {
 import { backupFileName } from './backup.js';
 import * as native from './native.js';
 import { CONFIG } from './config.js';
-import { licence, installId } from './licence.js';
+import { licence, installId, hqInstallId, activate } from './licence.js';
+import { hqStatus, canDoHq } from './stock-service.js';
 import {
   h, $, $$, render, go, bar, row, toast, ask, askText, sheet, pinPad, uuid, friendlyError, formatBytes, ICON, onLeave,
   combo, unitCombo,
@@ -46,6 +48,8 @@ export async function viewSettings() {
   const others = clients.filter((c) => !c.self);
   const unlocked = isAdminUnlocked();
   const lic = await licence();
+  const hq = await hqStatus();
+  const hqOk = !hq.mode || hq.me;
   const version = CONFIG.VERSION.startsWith('__') ? 'development build' : CONFIG.VERSION;
   const lowCount = (await db.allMaterials()).filter((m) => m.active !== false && isLowStock(m)).length;
   const lock = unlocked ? '' : `<span class="row-lock">${ICON.lock}</span>`;
@@ -58,6 +62,7 @@ export async function viewSettings() {
         </select></label>
         <p class="hint">New jobs start with this engineer.</p>
       </div>
+      ${hqOk ? `<div class="card rows">${row('/admin/hq', 'HQ dashboard', hq.me ? `HQ device for ${hq.name}` : 'Jobs, visits, stock, tools and invoices at a glance')}</div>` : ''}
       <div class="card rows">
         ${(await stockSettings()).mode === 'locations' ? row('/van', 'My van stock', 'See what’s in your van and request stock from HQ') : ''}
         ${row('/customers', 'Customers and sites', 'Saved customers fill in new surveys and jobs')}
@@ -71,9 +76,9 @@ export async function viewSettings() {
         ${row('/admin/clients', 'Client companies', others.length ? `${others.length} client${others.length === 1 ? '' : 's'}: ${others.map((c) => c.name).join(', ')}` : 'Add the companies Sanidrain works for')}
         ${row('/admin/terms', 'Terms and conditions')}
         ${row('/admin/email', 'Email', settings.smtpReady(await settings.smtp()) ? 'Sending directly' : 'Not set up: uses the email app')}
-        ${row('/admin/materials', 'Materials and stock', lowCount ? `${lowCount} low on stock` : '', lowCount ? '<span class="badge">!</span>' : '')}
+        ${hqOk ? `${row('/admin/materials', 'Materials and stock', lowCount ? `${lowCount} low on stock` : '', lowCount ? '<span class="badge">!</span>' : '')}
         ${row('/admin/invoices', 'Invoices and quotes', await invoiceSummary())}
-        ${row('/admin/tools', 'Tool register', await toolsSummary(), (await toolsWarn()) ? '<span class="badge">!</span>' : '')}
+        ${row('/admin/tools', 'Tool register', await toolsSummary(), (await toolsWarn()) ? '<span class="badge">!</span>' : '')}` : ''}
         ${row('/admin/engineers', 'Engineers', `${engineers.length} engineer${engineers.length === 1 ? '' : 's'}`)}
         ${row('/admin/backup', 'Backup and restore', backup.lastBackupAt ? `Last backup ${formatDateTime(backup.lastBackupAt)}` : 'Not backed up yet')}
         ${row('/admin/cloud', 'Cloud storage', await cloudSummary(backup))}
@@ -83,7 +88,8 @@ export async function viewSettings() {
       <div class="card about">
         <h2>About</h2>
         <p><strong>${h(APP_TITLE)}</strong><br>Version ${h(version)}</p>
-        <p class="hint" id="licenceInfo">${lic.ok ? `Activated${lic.name ? ` for ${h(lic.name)}` : ''}${lic.expires ? ` until ${h(lic.expires)}` : ''}` : 'Not activated'} · Install ID ${h(await installId())}</p>
+        <p class="hint" id="licenceInfo">${lic.ok ? `Activated${lic.name ? ` for ${h(lic.name)}` : ''}${lic.expires ? ` until ${h(lic.expires)}` : ''}` : 'Not activated'} · Install ID ${h(await installId())}${hq.me ? ' · <strong>HQ device</strong>' : ''}</p>
+        ${hq.me ? '' : '<p><button class="link" id="becomeHq">Make this an HQ device</button></p>'}
         <p>Site surveys, job reports and sign-off for Sanidrain’s drain cleaning and pest control work, in each client company’s own layout. Your data stays on this device and in the backups and cloud folders you choose. No tracking or analytics.</p>
         <p><button class="link" data-go="/help/privacy">Privacy and data protection (GDPR)</button></p>
         <p>Made by <strong>${h(MADE_BY)}</strong> for <strong>${h(MADE_FOR)}</strong>.<br>© ${new Date().getFullYear()} ${h(CONFIG.COMPANY_LEGAL.replace(/\.$/, ""))}. All rights reserved.</p>
@@ -91,6 +97,27 @@ export async function viewSettings() {
       </div>
     </main>`);
   $('#eng').onchange = async (e) => { await settings.setCurrentEngineer(e.target.value); toast('Saved'); };
+  $('#becomeHq')?.addEventListener('click', async () => {
+    const id = await hqInstallId();
+    const code = await sheet(`<h3>Make this an HQ device</h3>
+      <p>HQ devices approve van requests, manage warehouse stock, the materials list and the tool register, and make invoices. Other devices accept those changes only from HQ devices.</p>
+      <div class="field"><span>1. Send this HQ ID to whoever makes activation codes</span><div class="install-id" style="font-size:24px">${h(id)}</div></div>
+      <label class="field"><span>2. Paste the HQ activation code you get back</span><textarea class="input" id="hqc" rows="4" style="font-family:monospace;font-size:13px" spellcheck="false" autocapitalize="off"></textarea></label>
+      <p class="error-text" id="hqe" hidden></p>
+      <div class="btns"><button class="btn" data-a="copy">Copy HQ ID</button><button class="btn go" data-a="go">Activate as HQ</button></div>
+      <button class="btn block" data-a="0" style="margin-top:8px">Cancel</button>`, (s2, close) => {
+      s2.querySelector('[data-a="0"]').onclick = () => close(null);
+      s2.querySelector('[data-a="copy"]').onclick = async () => { const { copyText } = await import('./native.js'); await copyText(id); toast('HQ ID copied'); };
+      s2.querySelector('[data-a="go"]').onclick = async () => {
+        const r = await activate(s2.querySelector('#hqc').value);
+        const err = s2.querySelector('#hqe');
+        if (!r.ok) { err.textContent = r.reason; err.hidden = false; return; }
+        if (!r.hq) { err.textContent = 'That code works, but it isn’t an HQ code for this HQ ID. Ask for one with “HQ device” ticked.'; err.hidden = false; return; }
+        close(r);
+      };
+    });
+    if (code) { toast(`This is now an HQ device for ${code.name}`, 5000); viewSettings(); }
+  });
   $('#pin').onclick = async () => {
     const ok = await pinPad({ title: 'Current admin PIN', text: 'Enter your current PIN first.', check: verifyPinEntry });
     if (!ok) return;
@@ -106,8 +133,24 @@ export async function viewSettings() {
 // Admin pages
 // ---------------------------------------------------------------------------
 
+/** Admin screens that, once there are HQ devices, only HQ devices may use. */
+export const HQ_PAGES = new Set(['hq', 'materials', 'material', 'requests', 'tools', 'tool', 'invoices', 'invoice', 'invoicing']);
+
+
+async function notHqScreen() {
+  const s = await hqStatus();
+  const names = [...new Set(s.hqDevices.map((d) => d.hq?.name).filter(Boolean))];
+  render(`${bar({ title: 'HQ only', back: '/settings' })}
+    <main><div class="card">
+      <h2>Only HQ devices can do this</h2>
+      <p>Approving van requests, warehouse stock, the materials list, the tool register and invoices can only be done on an HQ device${names.length ? `: ${h(names.join(', '))}` : ''}.</p>
+      <p class="hint">Changes like these made on other devices are ignored by every device, even with the admin PIN. To make this device an HQ device, see <strong>Settings → About → Make this an HQ device</strong>.</p>
+    </div></main>`);
+}
+
 export async function viewAdmin(page, sub) {
   if (!(await requireAdmin())) { go('/settings', { replace: true }); return; }
+  if (HQ_PAGES.has(page) && !(await canDoHq())) { notHqScreen(); return; }
   switch (page) {
     case 'company': return adminCompany();
     case 'clients': return adminClients();
@@ -122,6 +165,7 @@ export async function viewAdmin(page, sub) {
     case 'sync': return viewStockSync();
     case 'backup': return adminBackup();
     case 'cloud': return adminCloud();
+    case 'hq': return viewHq();
     case 'tools': return adminTools();
     case 'invoices': return viewInvoices();
     case 'invoice': return viewInvoice(sub);

@@ -50,3 +50,25 @@ test('codes for another device, expired, tampered or self-signed are refused', a
 test('the app carries only a public key', () => {
   assert.deepEqual(Object.keys(LICENCE_PUBLIC_KEY).sort(), ['crv', 'kty', 'x', 'y']);
 });
+
+test('HQ codes: tied to the device signing key, one person on several devices', async () => {
+  const { keyInstallId, hqFromCode } = await import('../www/js/licence.js');
+  const { makeDeviceKey } = await import('../www/js/stock-sync.js');
+  const { priv, jwk } = await keys();
+  const phone = await makeDeviceKey();
+  const pc = await makeDeviceKey();
+  const phoneId = await keyInstallId(phone.publicJwk);
+  assert.match(phoneId, /^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
+  assert.equal(phoneId, await keyInstallId(phone.publicJwk), 'same key, same ID');
+  assert.notEqual(phoneId, await keyInstallId(pc.publicJwk));
+  const name = 'Mary – Operations director';
+  const phoneCode = await makeCode(priv, { i: phoneId, n: name, t: '2026-12-01', r: 'hq' });
+  const pcCode = await makeCode(priv, { i: await keyInstallId(pc.publicJwk), n: name, t: '2026-12-01', r: 'hq', x: '2026-12-02' });
+  assert.deepEqual(await hqFromCode(phoneCode, phone.publicJwk, { jwk }), { name, issued: '2026-12-01' });
+  assert.equal((await hqFromCode(pcCode, pc.publicJwk, { jwk, now: new Date('2027-06-01') }))?.name, name, 'HQ records stay valid after the code expires');
+  assert.equal(await hqFromCode(phoneCode, pc.publicJwk, { jwk }), null, 'a copied HQ code does nothing for another key');
+  const plain = await makeCode(priv, { i: phoneId, n: 'John', t: '2026-12-01' });
+  assert.equal(await hqFromCode(plain, phone.publicJwk, { jwk }), null);
+  const r = await checkCode(phoneCode, ['OLD00-RANDM', phoneId], { jwk });
+  assert.ok(r.ok && r.hq && r.for === normaliseId(phoneId));
+});

@@ -1,10 +1,10 @@
 // Stock locations, van requests and the shared-folder sync, tied to storage.
-import { db, deviceInfo } from './db.js';
+import { db, deviceInfo, SHARED } from './db.js';
 import { settings } from './settings.js';
 import { computeStock, transferMoves, WAREHOUSE, vanId } from './stock.js';
 import {
   syncOnce, folderAdapter, oneDriveAdapter, googleDriveAdapter, dropboxAdapter, dropboxPathRoot,
-  resolveOneDriveFolder, googleFolderId, makeDeviceKey, keyFingerprint,
+  resolveOneDriveFolder, googleFolderId, keyFingerprint, needsHq,
 } from './stock-sync.js';
 import { accessToken, authedFetch, currentAuth } from './cloud-auth.js';
 
@@ -119,11 +119,56 @@ function adapterFor(s) {
 
 // ---------------------------------------------------------------- signing keys
 
-/** This device's signing key (made once; the private half can't be read out). */
-export async function deviceKey() {
-  let k = await db.get('syncKey');
-  if (!k?.privateKey || !k?.publicJwk) { k = await makeDeviceKey(); await db.set('syncKey', k); }
-  return k;
+import { deviceKey, hqFromCode, licence as ownLicence } from './licence.js';
+
+export { deviceKey };
+
+// ---------------------------------------------------------------- HQ devices
+
+/** This device's code, and whether it is an HQ device. */
+async function hqContext() {
+  const lic = await ownLicence();
+  const me = lic.ok && lic.hq ? { name: lic.name, issued: lic.issued } : null;
+  if (me) await endorseOnce(me);
+  return { licenceCode: lic.ok ? lic.code : '', myHq: me };
+}
+
+/** Records HQ has vouched for (made before there was an HQ device). */
+async function endorsedIds() {
+  const trust = (await db.get('syncTrust')) || {};
+  const set = new Set();
+  for (const e of await db.all('events')) if (e.type === 'endorse' && (trust[e.deviceId]?.hq || trust[e.deviceId]?.self)) for (const id of e.data.ids || []) set.add(id);
+  return set;
+}
+
+/**
+ * The first time a device becomes HQ, it vouches for the HQ-only records that
+ * other devices made before HQ devices existed, so every device keeps the same
+ * stock history. Anything after that must come from an HQ device.
+ */
+async function endorseOnce(me) {
+  if (await db.get('hqEndorsed')) return;
+  const trust = (await db.get('syncTrust')) || {};
+  const { id: myId } = await deviceInfo();
+  const ids = (await db.all('events'))
+    .filter((e) => e.deviceId !== myId && !trust[e.deviceId]?.hq && e.type !== 'endorse' && needsHq(e, null))
+    .map((e) => e.id);
+  const at = new Date().toISOString();
+  if (ids.length) await db.putRec('events', { id: `endorse:${myId}:${at}`, type: 'endorse', deviceId: myId, at, data: { id: `endorse-${myId}`, ids, by: me.name } });
+  await db.set('hqEndorsed', new Date().toISOString());
+}
+
+/** Is this device allowed to use HQ screens? (Yes until HQ devices are set up.) */
+export async function canDoHq() {
+  const s = await hqStatus();
+  return !s.mode || s.me;
+}
+
+export async function hqStatus() {
+  const [lic, trust] = await Promise.all([ownLicence(), db.get('syncTrust')]);
+  const me = lic.ok && lic.hq;
+  const others = Object.values(trust || {}).filter((t) => t.hq && !t.self);
+  return { me, name: me ? lic.name : '', mode: me || others.length > 0, hqDevices: others };
 }
 
 /** Devices this one knows, with their key fingerprints and any warnings. */
@@ -184,6 +229,10 @@ export function runSync({ quiet = false } = {}) {
         knownSigs: () => db.knownSigs(),
         idsFrom: (id) => db.idsFrom(id),
         saveSigs: (ev) => db.saveSigs(ev),
+        ...(await hqContext()),
+        checkLicence: (code, jwk) => hqFromCode(code, jwk),
+        current: (type, id) => db.getRec(SHARED[type], id),
+        endorsed: () => endorsedIds(),
       });
       await addAlerts(result.alerts);
       await saveSyncSettings({

@@ -7,6 +7,7 @@
 import { db } from './db.js';
 import { pickCustomer, saveCustomerFromJob } from './views-customers.js';
 import { invoiceButtons, wireInvoiceButtons } from './views-invoices.js';
+import { shareJobSummary, removeJobSummary } from './hq.js';
 import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
 import { formatDateTime } from './report.js';
@@ -58,6 +59,7 @@ export async function startNewSurvey({ fill = null, clientId = '', contractId = 
     Object.assign(job, fill || {}, contractId ? { contractId } : {});
     await db.putJob(job);
   }
+  shareJobSummary(job);
   sessionStorage.setItem('gj.tab', 'surveys');
   go(`/survey/${job.id}`);
 }
@@ -423,6 +425,7 @@ export async function viewSurvey(id) {
     deleted = true;
     clearTimeout(saveTimer);
     await db.deleteJob(job.id);
+    removeJobSummary(job.id);
     go('/', { replace: true });
   };
 
@@ -520,6 +523,7 @@ export async function viewSurveySign(id, who) {
       maybeAutoBackup();
       autoCopyReport(job, 'survey').catch(() => {});
       saveCustomerFromJob(job).catch(() => {});
+      shareJobSummary(job);
       go(`/sdone/${job.id}`, { replace: true });
     } catch (e) {
       toast(friendlyError(e));
@@ -565,6 +569,7 @@ export async function startJob(job) {
   });
   job.values = job.values || {};
   await db.putJob(job);
+  shareJobSummary(job);
   sessionStorage.setItem('gj.tab', 'todo');
   go(`/job/${job.id}`, { replace: true });
 }

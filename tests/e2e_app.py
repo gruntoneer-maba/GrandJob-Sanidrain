@@ -86,7 +86,7 @@ with sync_playwright() as p:
     expect(page.locator('#err')).to_be_visible()
     page.goto(APP + '#/settings')
     expect(page.locator('#installId')).to_be_visible()
-    activate(page, 'Engineer phone')
+    activate(page, 'Office phone', hq=True)  # one device does both engineer and HQ work here
     expect(page.locator('#start')).to_have_text('Set up Sanidrain on this device')
     shot(page, '01-welcome')
     page.click('#start')
@@ -507,6 +507,7 @@ with sync_playwright() as p:
 
     # ---------- tools: HQ books a jetter out, the engineer checks it, ticks it on a job
     page.goto(APP + '#/tools')
+    expect(page.locator('main h2')).to_contain_text('’s tools')
     eng_name = page.inner_text('main h2').split('’s tools')[0]
     page.goto(APP + '#/admin/tools')
     maybe_pin(page)
@@ -644,7 +645,7 @@ with sync_playwright() as p:
     page.goto(APP + '#/settings')
     expect(page.locator('.about')).to_contain_text('GrandJob Sanidrain')
     expect(page.locator('.about')).to_contain_text('Made by Andrei B. A. for Sanidrain Environmental ATOZ LTD')
-    expect(page.locator('#licenceInfo')).to_contain_text('Activated for Engineer phone')
+    expect(page.locator('#licenceInfo')).to_contain_text('Activated for Office phone')
     page.click('.credits summary')
     expect(page.locator('.credits')).to_contain_text('Map imagery © Google')
     expect(page.locator('.rows', has_text='Client companies')).to_contain_text('4 clients: Clear Pest Control, Owl Pest Control, Rentokil, Test Facilities Ltd')

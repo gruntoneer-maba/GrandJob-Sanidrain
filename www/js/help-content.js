@@ -39,6 +39,10 @@ GrandJob Sanidrain only works for Sanidrain. A new install opens on the activati
 
 Each code only works on the device it was made for. If you reinstall the app or clear its data, the device gets a new Install ID and needs a new code. Your Install ID is also shown in **Settings → About**.
 
+### HQ devices
+
+Codes for the office have **HQ device** ticked. See [[hq|HQ devices and the HQ dashboard]].
+
 ## Setting up Sanidrain
 
 The first time you open the app, tap **Set up Sanidrain on this device**. There are five steps:
@@ -277,6 +281,52 @@ Each item shows how many are in each location and the total.
 > A van can show a minus figure if a job used more than the van had. Count the van and use **Delivery or count** to put it right.
 
 For HQ and engineers to see the same figures, the devices need to share stock. See [[sync|Sharing stock between devices]].
+`,
+  },
+  {
+    id: 'hq',
+    group: 'admin',
+    title: 'HQ devices and the HQ dashboard',
+    summary: 'Which devices count as HQ, why the admin PIN isn’t enough, and the dashboard of everyone’s work.',
+    body: `
+## Who is HQ
+
+A device is **HQ** when it was activated with an **HQ activation code**. Those codes are made with Sanidrain's private code-maker tool, with **HQ device** ticked. Only HQ devices can:
+
+- approve or reject van requests
+- add, move or count **warehouse** stock, and change the **materials list**
+- add tools, **book tools out** to engineers, change tool details or retire a tool
+- make **invoices and quotes**
+- see the **HQ dashboard**
+
+Once one HQ device exists in the shared stock folder, every device accepts those changes **only from HQ devices**. This holds even if someone else knows the admin PIN. Any such change from another device is ignored and listed under **Security**. Engineers' devices also stop showing those screens.
+
+Engineers can still use stock on jobs, ask for van stock and cancel the request, check their tools, report faults, hand tools back, and do everything with customers, repeat visits and their own jobs.
+
+**Why it can't be faked:** an HQ code is signed with Sanidrain's private key. It's also made for the device's own **signing key**, the key that signs its stock records. A copied HQ code does nothing on another device.
+
+## One person on several devices
+
+The operations director can be HQ on a **phone and a PC** at the same time. Make one HQ code for each device, give both the **same name** (for example "Mary – Operations director") and tick **HQ** on each. The Security list and the dashboard show HQ by that name.
+
+## Making a device HQ
+
+- **New install:** send the **Install ID** from the activation screen. Make the code with **HQ device** ticked.
+- **Already in use:** open **Settings → About → Make this an HQ device**. Send the **HQ ID** shown there. Paste the HQ code you get back, then tap **Activate as HQ**.
+
+The first time a device becomes HQ, it vouches for the HQ-type changes other devices made before there was an HQ device, so every device keeps the same stock history.
+
+## The HQ dashboard
+
+**Settings → HQ dashboard** (or the **HQ** button on the home screen of an HQ device) shows on one screen:
+
+- **Tiles:** signed today, in progress, repeat visits due, van requests waiting, low stock, tools to check, unpaid invoices and security warnings. Tap one to go there.
+- **Today:** every engineer's surveys and jobs signed or started today, with the value.
+- **Last 14 days:** jobs signed per day, and a table per engineer.
+- **In progress:** open surveys and jobs, oldest first.
+- **Repeat visits**, **stock**, **tools**, **money**, and the **devices** in the shared folder.
+
+It needs stock sync on to see other engineers' work. Each device shares a one-line summary of each job: reference, customer, first line of the site address, engineer, status and value. Photos and reports stay on the device. On a PC the dashboard spreads into columns, and on a phone it's one column.
 `,
   },
   {
@@ -526,6 +576,8 @@ The warnings appear under **Security** in **Stock locations and sync**. That car
 - **Block:** that device's new records are ignored from now on. Its earlier records are kept.
 
 Tools, customers and repeat visits are shared and signed in the same way.
+
+Approving requests, warehouse stock, the materials list and tool bookings can be locked to **HQ devices**. See [[hq|HQ devices]].
 
 **To lock it down further:** use a Google **shared drive** and give engineers the **Contributor** role. They can add and edit files but not delete them. Keep version history on, and keep HQ's own backups.
 
