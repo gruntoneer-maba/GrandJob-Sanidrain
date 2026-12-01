@@ -29,7 +29,7 @@ function createWindow() {
     minWidth: 380,
     minHeight: 560,
     title: 'GrandJob Sanidrain',
-    backgroundColor: '#0B4A7D',
+    backgroundColor: '#01306E',
     autoHideMenuBar: true,
     icon: path.join(WWW, 'img', 'icon.png'),
     webPreferences: {

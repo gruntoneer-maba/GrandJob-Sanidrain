@@ -48,7 +48,7 @@ test('clients: defaults, Sanidrain itself and branding', () => {
   assert.equal(self.sendToCustomer, true);
   assert.equal(self.showContractor, false);
   assert.equal(client.showPrices, false, 'client reports hide prices unless switched on');
-  assert.equal(normaliseClient({ id: 'x', colour: 'red' }).colour, '#0B4A7D', 'bad colours fall back to the brand colour');
+  assert.equal(normaliseClient({ id: 'x', colour: 'red' }).colour, '#01306E', 'bad colours fall back to the brand colour');
   const b = branding(client, company);
   assert.equal(b.name, 'Dublin Facilities Management Ltd');
   assert.equal(b.logoId, 'client-logo-c1');

@@ -1,11 +1,11 @@
 /* GrandJob Sanidrain — engineer app. Built for outdoor use: high contrast, big
    targets, thumb-reachable actions at the bottom.
-   The --green* variables hold the brand colour (Sanidrain blue; see js/brand.js). */
+   The --green* variables hold the brand colour (Sanidrain navy; see js/brand.js). */
 :root {
-  --green: #0B4A7D;
-  --green-deep: #062F52;
-  --green-tint: #E1ECF6;
-  --amber: #F2A900;
+  --green: #01306E;
+  --green-deep: #001E47;
+  --green-tint: #EAF3FF;
+  --amber: #FFC752;
   --amber-tint: #FFF4D1;
   --ink: #1A2420;
   --muted: #5B6661;
@@ -521,3 +521,7 @@ div.field > span { display: block; font-size: 15px; font-weight: 650; margin-bot
 .draw-ask .btns .btn { flex: 1; }
 body.drawing-open { overflow: hidden; }
 body.drawing-open #toast { z-index: 60; }
+
+.welcome-logo { background: #fff; border-radius: 18px; padding: 14px 18px; margin-bottom: 26px; max-width: 360px; }
+.welcome-logo img { display: block; width: 100%; height: auto; }
+.welcome-hero h1 { font-size: 40px; }

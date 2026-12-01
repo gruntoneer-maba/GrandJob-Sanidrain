@@ -11,7 +11,7 @@
     "SplashScreen": {
       "launchShowDuration": 1200,
       "launchAutoHide": true,
-      "backgroundColor": "#0B4A7D",
+      "backgroundColor": "#FFFFFF",
       "showSpinner": false
     }
   }

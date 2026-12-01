@@ -1,5 +1,6 @@
 // Sanidrain branding: the contractor this edition of GrandJob is built for.
 // Details are from sanidrain.ie; they pre-fill company setup and can be changed there.
+// The site lists no VAT, CRO number or Eircode: add those in setup.
 
 export const APP_TITLE = 'GrandJob Sanidrain';
 
@@ -12,19 +13,21 @@ export const SANIDRAIN = {
   website: 'sanidrain.ie',
 };
 
-// App and report colours. One place to change when the brand colours are confirmed.
+// App and report colours, from the sanidrain.ie theme: navy #01306E, the logo's
+// red #EA4B43 and the site's yellow #FFC752.
 export const COLOURS = {
-  primary: '#0B4A7D',
-  deep: '#062F52',
-  tint: '#E1ECF6',
-  accent: '#F2A900',
+  primary: '#01306E',
+  deep: '#001E47',
+  tint: '#EAF3FF',
+  accent: '#FFC752',
+  red: '#EA4B43',
 };
 
 // The Sanidrain logo shipped with the app (JPEG for the PDF writer). It is used
 // for the app and for Sanidrain's own reports until an admin chooses another.
 export const LOGO_FILE = 'img/brand/sanidrain-logo.jpg';
 // Set to true once img/brand/sanidrain-logo.jpg is added to the app.
-export const HAS_LOGO_FILE = false;
+export const HAS_LOGO_FILE = true;
 
 /** Load the bundled Sanidrain logo, or null if this build doesn't include one. */
 export async function bundledLogo() {

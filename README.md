@@ -31,8 +31,7 @@ It is a separate app from GrandJob (`com.cybercorvus.grandjob.sanidrain`), so bo
 
 ## Still needed
 
-- **The Sanidrain logo.** sanidrain.ie couldn't be reached from the build environment, so the app uses a placeholder icon and no logo. Send the logo file (PNG or JPG). It goes in `www/img/brand/sanidrain-logo.jpg` (then set `HAS_LOGO_FILE` in `www/js/brand.js` to `true`), and the app icon is regenerated from it. Until then, add it in the setup wizard or Settings → Company details.
-- **Brand colours:** the app uses a placeholder blue (`www/js/brand.js`, `www/css/app.css`). Update when the logo is in.
+- **VAT number, company registration number and Eircode:** sanidrain.ie doesn't list them. Add them in the setup wizard or Settings → Company details.
 - **Clear Pest Control's bank details** for the estimate page: Settings → Client companies → Clear Pest Control → Payment details. They aren't built in.
 - **The terms** start from a template based on sanidrain.ie. Check them before use.
 

@@ -83,7 +83,7 @@ jobs:
 
       - name: App icon and splash screen
         continue-on-error: true
-        run: npx capacitor-assets generate --android --iconBackgroundColor '#0B4A7D' --splashBackgroundColor '#0B4A7D' --splashBackgroundColorDark '#0B4A7D'
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF' --splashBackgroundColorDark '#FFFFFF'
 
       - name: Set version and packaging options
         env:

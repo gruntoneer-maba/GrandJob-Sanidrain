@@ -27,8 +27,8 @@ async function presetDrafts() {
 export function viewWelcome() {
   render(`<div class="welcome">
     <div class="welcome-hero">
-      <div class="welcome-mark"><img src="img/icon.svg" alt="" style="width:100%;height:100%"></div>
-      <h1>Sanidrain</h1>
+      <div class="welcome-logo"><img src="img/brand/sanidrain-logo.jpg" alt="Sanidrain Environmental A to Z Ltd"></div>
+      <h1>GrandJob Sanidrain</h1>
       <p>Site surveys, job reports and sign-off for drain cleaning and pest control, in each client company’s own layout. Everything stays on your device.</p>
     </div>
     <div class="welcome-body">
