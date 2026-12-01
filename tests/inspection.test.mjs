@@ -107,7 +107,7 @@ test('classic report (Owl): same sections and order as the sample', () => {
   for (const s of ['Contact name', 'Customer contact', '30.11.2026', 'OPC1234', 'Cover page', 'Page 3-4', 'Property drawing', 'Pictures', 'Ratstop', '100mm', 'Jet VAC']) assert.ok(t.includes(s), `missing ${s}`);
   assert.ok(!t.includes('Sanidrain'), 'the client report is white-label');
   assert.ok(!t.includes('Estimate'), 'no estimate for Owl');
-  assert.equal(pageCount(bytes), 8);
+  assert.equal(pageCount(bytes), 10); // bigger photos: landscape photos get their own row
   mkdirSync(join(here, 'out'), { recursive: true });
   writeFileSync(join(here, 'out', 'sample-owl.pdf'), bytes);
 });

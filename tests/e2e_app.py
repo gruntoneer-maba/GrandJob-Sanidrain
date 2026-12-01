@@ -6,6 +6,15 @@ import os, re, sys, subprocess
 from playwright.sync_api import sync_playwright, expect
 from licence_helper import use_test_key, activate
 
+# Two fingers on the drawing stage: start 2*d0 apart around (x, y), spread to 2*d1.
+PINCH_JS = """([x, y, d0, d1]) => {
+  const st = document.querySelector('.draw-stage');
+  const ev = (type, id, px) => st.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 11, clientX: px, clientY: y, bubbles: true, cancelable: true }));
+  ev('pointerdown', 11, x - d0); ev('pointerdown', 12, x + d0);
+  for (let i = 1; i <= 8; i++) { const d = d0 + (d1 - d0) * i / 8; ev('pointermove', 11, x - d); ev('pointermove', 12, x + d); }
+  ev('pointerup', 11, x - d1); ev('pointerup', 12, x + d1);
+}"""
+
 BASE = os.environ.get('BASE', 'http://localhost:8787')
 APP = f'{BASE}/www/index.html'
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -224,6 +233,29 @@ with sync_playwright() as p:
     expect(page.locator('[data-tool=foul]')).to_have_attribute('aria-pressed', 'true')
     drag(0.8, 0.75, 0.9, 0.5)
     page.click('.draw [data-a=undo]')
+    # pinch to zoom on FMH1: the label stays under the fingers and can still be tapped
+    b = page.locator('.draw canvas').bounding_box()
+    cx, cy = b['x'] + b['width'] * 0.25, b['y'] + b['height'] * 0.75
+    page.evaluate(PINCH_JS, [cx, cy, 30, 120])
+    zoom = page.inner_text('.draw .zfit')
+    assert zoom.endswith('%') and int(zoom[:-1]) >= 300, zoom
+    nb = page.locator('.draw canvas').bounding_box()
+    assert abs(nb['x'] + nb['width'] * 0.25 - cx) < 3 and abs(nb['y'] + nb['height'] * 0.75 - cy) < 3, (nb, cx, cy)
+    page.click('[data-tool=label]')
+    tap(0.25, 0.75)
+    expect(page.locator('.draw-ask input')).to_have_value('FMH1')
+    page.click('.draw-ask [data-x="0"]')
+    shot(page, '06b-drawing-zoomed', full=False)
+    # Move tool pans, Fit goes back
+    page.click('[data-tool=move]')
+    page.mouse.move(cx, cy); page.mouse.down(); page.mouse.move(cx + 60, cy - 40, steps=5); page.mouse.up()
+    mb = page.locator('.draw canvas').bounding_box()
+    assert abs(mb['x'] - nb['x'] - 60) < 3, (mb, nb)
+    page.click('.draw [data-a=zfit]')
+    expect(page.locator('.draw .zfit')).to_have_text('Fit')
+    page.click('.draw [data-a=zin]')
+    expect(page.locator('.draw .zfit')).to_have_text('160%')
+    page.click('.draw [data-a=zfit]')
     page.click('.draw [data-a=done]')
     expect(page.locator('.draw')).to_have_count(0)
     # defect summary from the drawing's labels

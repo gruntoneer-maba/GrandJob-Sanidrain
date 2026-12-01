@@ -43,6 +43,7 @@ export function buildJobReport(job, assets) {
     // Client reports are white-label unless the client shows Sanidrain as the contractor.
     footer: `${brand.name ? `${brand.name} · ` : ''}Ref ${job.ref} · Generated ${formatDateTime(assets.generatedAt || new Date().toISOString())} with ${client.self || client.showContractor ? APP_TITLE : 'GrandJob'}`,
     producer: client.self || client.showContractor ? APP_TITLE : 'GrandJob',
+    theme: client.self ? 'sanidrain' : '',
   });
 
   r.twoColumns('Customer', [

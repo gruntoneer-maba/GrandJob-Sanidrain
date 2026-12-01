@@ -156,3 +156,14 @@ test('minimal report: no logo, materials, photos, notes or terms', () => {
 test('file name is safe', () => {
   assert.equal(reportFileName(job), 'JobReport-GJ-261126-4821-Siobhán-Ó-Briain.pdf');
 });
+
+test('photos are laid out large: portrait pairs share a row, landscape gets its own', async () => {
+  const { planPhotoRows } = await import('../www/js/report-kit.js');
+  const rows = planPhotoRows([{ w: 300, h: 400 }, { w: 300, h: 400 }, { w: 400, h: 300 }, { w: 300, h: 400 }], 500, 16, 330);
+  assert.deepEqual(rows.map((r) => r.items), [[0, 1], [2], [3]]);
+  assert.equal(rows[0].cellW, 242);
+  assert.ok(rows[0].h > 300 && rows[0].h <= 330);
+  assert.equal(rows[1].cellW, 500);
+  assert.equal(rows[1].h, 330); // 500 * 0.75 = 375, capped
+  assert.deepEqual(planPhotoRows([], 500, 16, 330), []);
+});

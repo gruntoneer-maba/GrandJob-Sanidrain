@@ -1,7 +1,9 @@
 // Survey inspection report PDF, in the client's layout:
 //   classic: the Owl / Rentokil look (plain pages, logo on the cover, "Page N")
-//   modern:  the Clear look, used for Sanidrain too (logo and site on every
-//            page, company footer, tinted boxes, estimate page)
+//   modern:  the Clear look (logo and site on every page, company footer,
+//            tinted boxes, estimate page)
+//   Sanidrain's own surveys use the modern layout in Sanidrain's colours:
+//   navy bands, red accents from the logo, navy table headers.
 // Sections: cover, contents, definitions, site drawing, codes description,
 // defect summary, works carried out on the day, key findings, key
 // recommendations, defect photos and sign-off, estimate.
@@ -9,7 +11,7 @@
 import { PdfDoc, A4, wrapText, textWidth } from './pdf.js';
 import { normaliseClient, branding } from './clients.js';
 import { COLOURS } from './brand.js';
-import { tint } from './report-kit.js';
+import { tint, planPhotoRows } from './report-kit.js';
 import { sectionsFor, displayValue } from './forms.js';
 import {
   LINE_TYPES, CODES, COVER_FIELDS, definitions, methodsSentence, pictureNumbers, pictureRef,
@@ -34,8 +36,12 @@ export function buildInspectionReport(job, assets) {
   const company = assets.company || {};
   const client = normaliseClient(assets.client || { id: 'sanidrain' });
   const brand = branding(client, company);
-  const modern = client.style === 'modern';
-  const primary = client.colour;
+  // Sanidrain's own survey: the modern layout, themed in the logo's navy and red.
+  const themed = !!client.self;
+  const modern = client.style === 'modern' || themed;
+  const primary = themed ? COLOURS.primary : client.colour;
+  const RED = COLOURS.red;
+  const SOFT = '#C9D9EE'; // light text on navy
   const C = {
     head: modern ? primary : '#111111',
     title: client.titleColour || (modern ? primary : '#111111'),
@@ -45,11 +51,12 @@ export function buildInspectionReport(job, assets) {
     rule: modern ? tint(primary, 0.6) : '#000000',
     grid: modern ? tint(primary, 0.7) : '#000000',
   };
+  if (themed) Object.assign(C, { head: primary, title: primary, accent: RED, tint: '#EEF4FB', green: '#FDEEEC', rule: '#CBD8E8', grid: '#B9CBE2' });
   const title = client.surveyTitle || 'Survey inspection report';
   const ref = job.clientRef || sv.ref || job.ref;
   // Client reports are white-label: nothing in them, metadata included, names Sanidrain.
   const doc = new PdfDoc({ title: `${title} ${ref}`, author: brand.name || 'GrandJob Sanidrain', producer: client.self ? 'GrandJob Sanidrain' : 'GrandJob' });
-  const top = modern ? 104 : 70;
+  const top = themed ? 100 : modern ? 104 : 70;
   const bottom = A4.height - 60;
   let y = 0;
   const starts = {};
@@ -57,6 +64,19 @@ export function buildInspectionReport(job, assets) {
   // ---------------------------------------------------------------- page furniture
   const addrLines = String(job.siteAddress || '').split(/\n|,\s*/).map((s) => s.trim()).filter(Boolean);
   const pageHeader = () => {
+    if (themed) {
+      doc.rect(0, 0, A4.width, 62, { fill: primary });
+      doc.rect(0, 62, A4.width, 3, { fill: RED });
+      if (assets.logo) {
+        doc.rect(M - 4, 12, 132, 38, { fill: '#FFFFFF' });
+        doc.drawImageFit(doc.addJpeg(assets.logo), M, 15, 124, 32);
+      } else doc.text(M, 40, brand.name || '', { size: 13, bold: true, color: '#FFFFFF' });
+      const R = A4.width - M;
+      if (addrLines.length) doc.textRight(R, 31, wrapText(addrLines[0].toUpperCase(), 9, 280, true)[0], { size: 9, bold: true, color: '#FFFFFF' });
+      const sub = [...addrLines.slice(1), ref].filter(Boolean).join(' | ');
+      doc.textRight(R, 45, wrapText(sub, 7.5, 300)[0] || '', { size: 7.5, color: SOFT });
+      return;
+    }
     if (!modern) return;
     if (assets.logo) doc.drawImageFit(doc.addJpeg(assets.logo), M, 22, 130, 40, { align: 'left' });
     else doc.text(M, 48, brand.name || '', { size: 14, bold: true, color: primary });
@@ -72,6 +92,13 @@ export function buildInspectionReport(job, assets) {
 
   const heading = (text, keep = 40) => {
     ensure(30 + keep);
+    if (themed) {
+      doc.rect(M, y - 13, 5, 17, { fill: RED });
+      doc.text(M + 14, y, text, { size: 15, bold: true, color: primary });
+      doc.line(M, y + 9, M + W, y + 9, { color: C.rule, width: 0.6 });
+      y += 30;
+      return;
+    }
     if (modern) doc.text(M, y, text, { size: 15, bold: true, color: C.head });
     else doc.text(M, y, text, { size: 16, bold: true, color: C.head });
     y += 26;
@@ -97,7 +124,7 @@ export function buildInspectionReport(job, assets) {
   };
 
   /** A list of bullets, in a tinted box (modern) or plain (classic). */
-  const bulletList = (items, { fill = C.tint, size = modern ? 9.5 : 11, empty = 'N/a' } = {}) => {
+  const bulletList = (items, { fill = C.tint, bar = primary, size = modern ? 9.5 : 11, empty = 'N/a' } = {}) => {
     const lead = size * 1.45;
     const padX = modern ? 14 : 0;
     const width = W - padX * 2;
@@ -117,11 +144,12 @@ export function buildInspectionReport(job, assets) {
       const chunk = lines.slice(i, i + Math.max(1, room));
       const h = chunk.reduce((a, l) => a + (l ? lead : lead * 0.45), 0);
       if (modern) doc.rect(M, y - 4, W, h + 20, { fill });
+      if (themed) doc.rect(M, y - 4, 4, h + 20, { fill: bar });
       let ly = y + (modern ? 12 : 4);
       for (const l of chunk) {
         if (!l) { ly += lead * 0.45; continue; }
         const x = M + padX + l.ind;
-        if (l.bullet) doc.text(M + padX + 2, ly, '•', { size, color: INK });
+        if (l.bullet) doc.text(M + padX + 2, ly, '•', { size, color: themed ? bar : INK });
         let cx = x;
         if (l.lead) { doc.text(cx, ly, l.lead, { size, bold: true, color: INK }); cx += textWidth(l.lead, size, true); }
         doc.text(cx, ly, l.text, { size, color: INK });
@@ -134,7 +162,7 @@ export function buildInspectionReport(job, assets) {
   };
 
   /** Simple grid table. cols: [{label, w, align, bold}]. */
-  const table = (cols, rows, { headFill = modern ? C.tint : null, headInk = INK, size = 8, rowH = modern ? 28 : 13, headSize = 7.5, minRows = 0 } = {}) => {
+  const table = (cols, rows, { headFill = themed ? primary : modern ? C.tint : null, headInk = themed ? '#FFFFFF' : INK, size = 8, rowH = modern ? 28 : 13, headSize = 7.5, minRows = 0 } = {}) => {
     const pad = 4;
     const heads = cols.map((c) => wrapText(c.label, headSize, c.w - pad * 2, true));
     const hh = Math.max(modern ? 30 : 18, 6 + Math.max(...heads.map((l) => l.length)) * (headSize + 1.5) + 4);
@@ -161,10 +189,11 @@ export function buildInspectionReport(job, assets) {
       for (const c of cols.slice(0, -1)) { x += c.w; doc.line(x, y0, x, y0 + h, { color: C.grid, width: modern ? 0.6 : 0.5 }); }
     };
     drawHead();
-    for (const row of all) {
+    for (const [ri, row] of all.entries()) {
       const cells = row.map((v, i) => wrapText(String(v ?? ''), size, cols[i].w - pad * 2, !!cols[i].bold));
       const h = Math.max(rowH, 6 + Math.max(...cells.map((l) => l.length)) * (size + 2) + 3);
       if (y + h > bottom) { newPage(); drawHead(); }
+      if (themed && ri % 2) doc.rect(M, y, W, h, { fill: C.tint });
       let x = M;
       cells.forEach((lines, i) => {
         const c = cols[i];
@@ -210,7 +239,53 @@ export function buildInspectionReport(job, assets) {
     ...client.cover.filter((k) => coverLabel(k)).map((k) => [coverLabel(k), coverValue(k) || '']),
     ...extra.map((f) => [f.label, displayValue(f, sv.values?.[f.id], { money: euro })]),
   ];
-  if (modern) {
+  if (themed) {
+    const bandH = 330;
+    doc.rect(0, 0, A4.width, bandH, { fill: primary });
+    doc.rect(0, bandH - 70, A4.width, 70, { fill: COLOURS.deep });
+    doc.rect(0, bandH, A4.width, 5, { fill: RED });
+    if (assets.logo) {
+      doc.rect(M, 52, 280, 104, { fill: '#FFFFFF' });
+      doc.drawImageFit(doc.addJpeg(assets.logo), M + 12, 60, 256, 88);
+    } else doc.text(M, 120, brand.name || '', { size: 26, bold: true, color: '#FFFFFF' });
+    for (const [i, t] of wrapText(title.toUpperCase(), 24, W, true).slice(0, 2).entries()) doc.text(M, 210 + i * 27, t, { size: 24, bold: true, color: '#FFFFFF' });
+    doc.text(M, 245 + (title.length > 30 ? 27 : 0), wrapText(addrLines.join(', '), 10, W)[0] || '', { size: 10, color: SOFT });
+    // key facts on the dark strip
+    const facts = [['Date', dotDate(sv.completedAt || sv.startedAt)], [coverLabel('clientRef') || 'Reference', ref], [coverLabel('engineer') || 'Technician', sv.engineerSignedName || job.engineerName || '—']];
+    const fw = W / facts.length;
+    facts.forEach(([k, v], i) => {
+      const x = M + i * fw;
+      doc.text(x, bandH - 44, wrapText(k, 7.5, fw - 12, true)[0], { size: 7.5, bold: true, color: SOFT });
+      doc.text(x, bandH - 26, wrapText(v || '—', 11, fw - 12, true)[0] || '—', { size: 11, bold: true, color: '#FFFFFF' });
+    });
+    y = bandH + 36;
+    const boxKeys = new Set(['customerName', 'siteAddress']);
+    const boxed = client.cover.filter((k) => boxKeys.has(k) && coverLabel(k));
+    if (boxed.length) {
+      const blocks = boxed.map((k) => ({ label: coverLabel(k), lines: wrapText(coverValue(k) || '—', 11.5, W - 40) }));
+      const h = blocks.reduce((a, b) => a + 22 + b.lines.length * 16, 0) + 12;
+      doc.rect(M, y, W, h, { fill: C.tint });
+      doc.rect(M, y, 5, h, { fill: primary });
+      let by = y + 20;
+      for (const b of blocks) {
+        doc.text(M + 20, by, b.label.toUpperCase(), { size: 7.5, bold: true, color: RED });
+        by += 17;
+        for (const l of b.lines) { doc.text(M + 20, by, l, { size: 11.5, color: INK }); by += 16; }
+        by += 5;
+      }
+      y += h + 18;
+    }
+    const shown = new Set(['date', 'clientRef', 'engineer', ...boxed]);
+    const rest = coverRows.filter(([label]) => ![...shown].map(coverLabel).includes(label));
+    rest.forEach(([label, value], i) => {
+      const lines = String(value || '').split('\n').flatMap((v) => wrapText(v, 10, W - 190));
+      const h = Math.max(26, 10 + lines.length * 13);
+      if (i % 2 === 0) doc.rect(M, y, W, h, { fill: C.tint });
+      doc.text(M + 12, y + 16, label, { size: 8.5, bold: true, color: primary });
+      lines.forEach((l, j) => doc.text(M + 180, y + 16 + j * 13, l, { size: 10, color: INK }));
+      y += h;
+    });
+  } else if (modern) {
     if (assets.logo) doc.drawImageFit(doc.addJpeg(assets.logo), M, 60, W, 120);
     else doc.text(M, 130, brand.name || '', { size: 26, bold: true, color: primary });
     doc.line(M, 205, M + W, 205, { color: primary, width: 1.6 });
@@ -360,31 +435,39 @@ export function buildInspectionReport(job, assets) {
   y += 6;
   section('recommendations');
   heading('Key recommendations', 40);
-  bulletList(items(sv.recommendations), { fill: C.green, empty: 'No recommendations' });
+  bulletList(items(sv.recommendations), { fill: C.green, bar: RED, empty: 'No recommendations' });
 
   // ---------------------------------------------------------------- defect photos and sign-off
   newPage();
   section('photos');
-  heading(modern ? 'Defect photographs' : 'Defect photos', 220);
   const gap = 14;
-  const pw = (W - gap) / 2;
-  const ph = 178;
-  for (let i = 0; i < order.length; i += 2) {
-    ensure(ph + 34);
-    for (let c = 0; c < 2 && i + c < order.length; c++) {
-      const p = order[i + c];
-      const x = M + c * (pw + gap);
+  const capH = modern ? 22 : 16;
+  const imgs = order.map((p) => doc.addJpeg(p.bytes));
+  const photoRows = planPhotoRows(imgs.map((im) => ({ w: im.width, h: im.height })), W, gap, themed ? 270 : 280);
+  heading(modern ? 'Defect photographs' : 'Defect photos', photoRows.length ? photoRows[0].h + capH + 20 : 40);
+  for (const row of photoRows) {
+    ensure(row.h + capH + 16);
+    row.items.forEach((idx, c) => {
+      const p = order[idx];
+      const x = M + c * (row.cellW + gap);
       const label = `Picture ${numbers.get(p.id)}`;
-      if (modern) {
-        doc.rect(x, y, pw, ph + 22, { stroke: C.grid, lineWidth: 0.6 });
-        doc.drawImageFit(doc.addJpeg(p.bytes), x + 6, y + 6, pw - 12, ph - 6);
-        doc.text(x + 8, y + ph + 14, wrapText([label, p.caption].filter(Boolean).join(' · '), 8, pw - 14, true)[0], { size: 8, bold: true, color: primary });
+      if (themed) {
+        doc.rect(x, y, row.cellW, row.h + capH, { fill: C.tint });
+        doc.drawImageFit(imgs[idx], x + 6, y + 6, row.cellW - 12, row.h - 6);
+        doc.rect(x, y + row.h + 4, 4, capH - 6, { fill: RED });
+        doc.text(x + 12, y + row.h + 15, label, { size: 8.5, bold: true, color: RED });
+        const lw0 = textWidth(label, 8.5, true) + 8;
+        if (p.caption) doc.text(x + 12 + lw0, y + row.h + 15, wrapText(p.caption, 8.5, row.cellW - lw0 - 20)[0], { size: 8.5, color: INK });
+      } else if (modern) {
+        doc.rect(x, y, row.cellW, row.h + capH, { stroke: C.grid, lineWidth: 0.6 });
+        doc.drawImageFit(imgs[idx], x + 6, y + 6, row.cellW - 12, row.h - 6);
+        doc.text(x + 8, y + row.h + 14, wrapText([label, p.caption].filter(Boolean).join(' · '), 8, row.cellW - 14, true)[0], { size: 8, bold: true, color: primary });
       } else {
-        doc.text(x, y, wrapText([label, p.caption].filter(Boolean).join(' – '), 10, pw, true)[0], { size: 10, bold: true, color: INK });
-        doc.drawImageFit(doc.addJpeg(p.bytes), x, y + 6, pw, ph - 4);
+        doc.text(x, y, wrapText([label, p.caption].filter(Boolean).join(' – '), 10, row.cellW, true)[0], { size: 10, bold: true, color: INK });
+        doc.drawImageFit(imgs[idx], x, y + 6, row.cellW, row.h - 4);
       }
-    }
-    y += ph + (modern ? 36 : 26);
+    });
+    y += row.h + capH + 14;
   }
   if (!order.length) { doc.text(M, y, 'No photos.', { size: 10, color: GREY }); y += 24; }
 
@@ -397,6 +480,7 @@ export function buildInspectionReport(job, assets) {
     signers.forEach((s, i) => {
       const x = M + i * (bw + 12);
       doc.rect(x, y, bw, 78, { fill: C.tint });
+      if (themed) doc.rect(x, y, bw, 3, { fill: primary });
       doc.text(x + 12, y + 18, s.label, { size: 9, bold: true, color: primary });
       doc.text(x + 12, y + 34, s.name || '—', { size: 10, color: INK });
       if (s.at) doc.text(x + 12, y + 48, dotDate(s.at), { size: 8, color: GREY });
@@ -488,7 +572,19 @@ export function buildInspectionReport(job, assets) {
   ].filter(([k]) => starts[k] !== undefined);
   doc.page = doc.pages[contentsPage];
   let ty = top;
-  if (modern) {
+  if (themed) {
+    doc.rect(M, ty - 13, 5, 17, { fill: RED });
+    doc.text(M + 14, ty, 'Table of contents', { size: 15, bold: true, color: primary });
+    ty += 30;
+    toc.forEach(([k, label], i) => {
+      if (i % 2 === 0) doc.rect(M, ty, W, 28, { fill: C.tint });
+      const n = String(i + 1).padStart(2, '0');
+      doc.text(M + 12, ty + 18, n, { size: 10, bold: true, color: RED });
+      doc.text(M + 40, ty + 18, label, { size: 10, bold: ['cover', 'definitions', 'findings', 'estimate'].includes(k), color: primary });
+      doc.textRight(M + W - 12, ty + 18, pages(k), { size: 9, color: GREY });
+      ty += 28;
+    });
+  } else if (modern) {
     doc.text(M, ty, 'Table of contents', { size: 15, bold: true, color: C.head });
     ty += 34;
     for (const [k, label] of toc) {
@@ -518,7 +614,12 @@ export function buildInspectionReport(job, assets) {
   return doc.build({
     footer: (i, count, d) => {
       const fy = A4.height - 30;
-      if (modern) {
+      if (themed) {
+        d.rect(0, A4.height - 36, A4.width, 36, { fill: primary });
+        d.rect(0, A4.height - 36, A4.width, 2, { fill: RED });
+        d.text(M, A4.height - 15, wrapText(footerLine, 6.5, W - 70)[0] || '', { size: 6.5, color: SOFT });
+        d.textRight(M + W, A4.height - 15, `Page ${i + 1} of ${count}`, { size: 7.5, bold: true, color: '#FFFFFF' });
+      } else if (modern) {
         d.text(M, fy, wrapText(footerLine, 6.5, W - 60)[0] || '', { size: 6.5, color: primary });
         d.textRight(M + W, fy, `Page ${i + 1}`, { size: 6.5, color: primary });
       } else {

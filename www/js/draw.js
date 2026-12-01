@@ -3,7 +3,7 @@
 // defect photos. Shapes are kept so a drawing can be changed later.
 import { LINE_TYPES, LABEL_CODES, nextLabel } from './inspection.js';
 
-const MAX_SIDE = 1800;
+const MAX_SIDE = 2400;
 const RED = '#E53935';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -126,8 +126,8 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
   const list = shapes.map((s) => structuredClone(s));
   const map = mode === 'map';
   const tools = map
-    ? [['crop', 'Crop'], ...LINE_TYPES.map((t) => [t.id, t.label.replace(' line', '')]), ['pen', 'Pen'], ['label', 'Label']]
-    : [['arrow', 'Arrow'], ['circle', 'Circle'], ['pen', 'Pen'], ['label', 'Label'], ['crop', 'Crop']];
+    ? [['crop', 'Crop'], ...LINE_TYPES.map((t) => [t.id, t.label.replace(' line', '')]), ['pen', 'Pen'], ['label', 'Label'], ['move', 'Move']]
+    : [['arrow', 'Arrow'], ['circle', 'Circle'], ['pen', 'Pen'], ['label', 'Label'], ['crop', 'Crop'], ['move', 'Move']];
   let tool = crop ? 'crop' : map ? 'foul' : 'arrow';
   const el = document.createElement('div');
   el.className = 'draw';
@@ -137,7 +137,12 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
       <button type="button" class="btn small" data-a="cancel">Cancel</button>
       <h2>${esc(title)}</h2>
       <button type="button" class="btn go small" data-a="done">Done</button></header>
-    <div class="draw-stage"><canvas></canvas></div>
+    <div class="draw-stage"><canvas></canvas>
+      <div class="draw-zoom" role="group" aria-label="Zoom">
+        <button type="button" data-a="zin" aria-label="Zoom in">+</button>
+        <button type="button" data-a="zout" aria-label="Zoom out">−</button>
+        <button type="button" data-a="zfit" aria-label="Fit to screen" class="zfit">Fit</button>
+      </div></div>
     <div class="draw-hint" aria-live="polite"></div>
     <div class="draw-tools" role="toolbar">${tools.map(([id, label]) => {
       const lt = LINE_TYPES.find((t) => t.id === id);
@@ -152,12 +157,41 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
   let cropRect = null;
   let draft = null;
 
-  const fit = () => {
-    const stage = el.querySelector('.draw-stage');
-    const k = Math.min(stage.clientWidth / base.width, stage.clientHeight / base.height);
-    canvas.style.width = `${Math.floor(base.width * k)}px`;
-    canvas.style.height = `${Math.floor(base.height * k)}px`;
+  // ---- zoom and pan: the canvas is shown at "fit" size and scaled with a
+  // CSS transform, so pointer positions map back to picture pixels unchanged.
+  const stage = el.querySelector('.draw-stage');
+  const MAX_ZOOM = 6;
+  const PAD = 8;
+  const view = { z: 1, ox: 0, oy: 0, fw: 1, fh: 1 };
+  const zoomLabel = el.querySelector('.zfit');
+  const apply = () => {
+    const sw = stage.clientWidth;
+    const sh = stage.clientHeight;
+    const w = view.fw * view.z;
+    const h = view.fh * view.z;
+    view.ox = w <= sw - PAD * 2 ? (sw - w) / 2 : Math.min(PAD, Math.max(sw - w - PAD, view.ox));
+    view.oy = h <= sh - PAD * 2 ? (sh - h) / 2 : Math.min(PAD, Math.max(sh - h - PAD, view.oy));
+    canvas.style.transform = `translate(${view.ox}px, ${view.oy}px) scale(${view.z})`;
+    zoomLabel.textContent = view.z > 1.01 ? `${Math.round(view.z * 100)}%` : 'Fit';
   };
+  const fit = () => {
+    const k = Math.min((stage.clientWidth - PAD * 2) / base.width, (stage.clientHeight - PAD * 2) / base.height);
+    view.fw = Math.max(1, Math.floor(base.width * k));
+    view.fh = Math.max(1, Math.floor(base.height * k));
+    canvas.style.width = `${view.fw}px`;
+    canvas.style.height = `${view.fh}px`;
+    view.z = 1;
+    apply();
+  };
+  /** Zoom to z, keeping the point (px, py) of the stage where it is. */
+  const zoomAt = (z, px, py) => {
+    const nz = Math.min(MAX_ZOOM, Math.max(1, z));
+    view.ox = px - ((px - view.ox) * nz) / view.z;
+    view.oy = py - ((py - view.oy) * nz) / view.z;
+    view.z = nz;
+    apply();
+  };
+  const zoomCentre = (f) => zoomAt(view.z * f, stage.clientWidth / 2, stage.clientHeight / 2);
   const redraw = () => {
     canvas.width = base.width;
     canvas.height = base.height;
@@ -185,6 +219,7 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
     combined: 'Drag along a combined line, in the direction of flow.',
     unknown: 'Drag along a line you aren’t sure of.',
     pen: 'Draw freehand.',
+    move: 'Drag to move around the picture. Pinch with two fingers, or use + and −, to zoom.',
     label: 'Tap where a manhole, gully or junction is to label it. Drag a label to move it, tap it to change it.',
     arrow: 'Drag from where the arrow starts to what it points at.',
     circle: 'Drag over the area to circle it.',
@@ -192,7 +227,7 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
   const showHint = () => {
     hint.innerHTML = tool === 'crop' && cropRect
       ? `<span>Keep the bright area?</span> <button type="button" class="btn small primary" data-a="apply">Apply crop</button> <button type="button" class="link" data-a="nocrop">Cancel</button>`
-      : `<span>${esc(hints[tool] || '')}</span>`;
+      : `<span>${esc(hints[tool] || '')}${tool !== 'move' && tool !== 'crop' ? ' Pinch to zoom.' : ''}</span>`;
   };
   const setTool = (t) => {
     tool = t;
@@ -250,9 +285,7 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
   let start = null;
   let moving = null;
   let moved = false;
-  canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    canvas.setPointerCapture(e.pointerId);
+  const down = (e) => {
     const p = pos(e);
     moved = false;
     if (tool === 'label') {
@@ -263,8 +296,8 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
     if (tool === 'crop') { cropRect = { x1: p[0], y1: p[1], x2: p[0], y2: p[1] }; start = p; showHint(); return; }
     start = tool === 'pen' ? p : LINE_TYPES.some((t) => t.id === tool) ? snap(p) : p;
     if (tool === 'pen') draft = { t: 'pen', colour: map ? '#111111' : RED, pts: [p] };
-  });
-  canvas.addEventListener('pointermove', (e) => {
+  };
+  const move = (e) => {
     if (!start) return;
     const p = pos(e);
     if (Math.hypot(p[0] - start[0], p[1] - start[1]) > lw * 2) moved = true;
@@ -277,10 +310,9 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
     else if (tool === 'circle') draft = { t: 'circle', colour: RED, c: [(start[0] + p[0]) / 2, (start[1] + p[1]) / 2], rx: Math.abs(p[0] - start[0]) / 2, ry: Math.abs(p[1] - start[1]) / 2 };
     else draft = { t: 'line', kind: tool === 'arrow' ? 'red' : tool, a: start, b: p };
     redraw();
-  });
-  const finish = async (e) => {
+  };
+  const finish = async () => {
     if (!start) return;
-    const p = pos(e);
     const was = start;
     start = null;
     if (tool === 'label') {
@@ -305,10 +337,87 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
     if (draft && (moved || tool === 'pen')) list.push(draft);
     draft = null;
     redraw();
-    void p;
   };
-  canvas.addEventListener('pointerup', finish);
-  canvas.addEventListener('pointercancel', () => { start = null; draft = null; moving = null; redraw(); });
+  /** Stop whatever one finger was drawing (a second finger started a pinch). */
+  const abandon = () => {
+    if (!start) return;
+    if (tool === 'crop') { cropRect = null; showHint(); }
+    if (tool === 'label' && moving && moved) { /* keep the label where it was moved */ }
+    start = null;
+    draft = null;
+    moving = null;
+    redraw();
+  };
+
+  // One finger (or the mouse) draws; two fingers pinch to zoom and drag to
+  // move around; the Move tool pans with one finger.
+  const touches = new Map();
+  let pinch = null;
+  let pan = null;
+  let blocked = false; // after a pinch, ignore fingers until all are lifted
+  const local = (e) => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const pair = () => {
+    const [a, b] = [...touches.values()];
+    return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  };
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button') || e.button > 0) return;
+    e.preventDefault();
+    try { stage.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+    touches.set(e.pointerId, local(e));
+    if (touches.size === 2) {
+      abandon();
+      pan = null;
+      blocked = true;
+      const { d, m } = pair();
+      pinch = { d, m, z: view.z, ox: view.ox, oy: view.oy };
+      return;
+    }
+    if (touches.size > 2 || blocked) return;
+    if (tool === 'move') { const [x, y] = local(e); pan = { x, y, ox: view.ox, oy: view.oy }; return; }
+    down(e);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, local(e));
+    if (pinch && touches.size >= 2) {
+      const { d, m } = pair();
+      const z = Math.min(MAX_ZOOM, Math.max(1, (pinch.z * d) / pinch.d));
+      // the picture point that was under the fingers stays under them
+      view.ox = m[0] - ((pinch.m[0] - pinch.ox) * z) / pinch.z;
+      view.oy = m[1] - ((pinch.m[1] - pinch.oy) * z) / pinch.z;
+      view.z = z;
+      apply();
+      return;
+    }
+    if (pan) {
+      const [x, y] = local(e);
+      view.ox = pan.ox + x - pan.x;
+      view.oy = pan.oy + y - pan.y;
+      apply();
+      return;
+    }
+    if (!blocked) move(e);
+  });
+  const up = (e, cancelled) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.delete(e.pointerId);
+    if (pinch) {
+      if (touches.size < 2) pinch = null;
+    } else if (pan) {
+      pan = null;
+    } else if (!blocked) {
+      if (cancelled) abandon(); else finish();
+    }
+    if (touches.size === 0) blocked = false;
+  };
+  stage.addEventListener('pointerup', (e) => up(e, false));
+  stage.addEventListener('pointercancel', (e) => up(e, true));
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const [x, y] = local(e);
+    zoomAt(view.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), x, y);
+  }, { passive: false });
 
   const applyCrop = () => {
     const r = norm(cropRect);
@@ -351,6 +460,9 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
         case 'clear': list.length = 0; redraw(); break;
         case 'apply': applyCrop(); break;
         case 'nocrop': cropRect = null; showHint(); redraw(); break;
+        case 'zin': zoomCentre(1.6); break;
+        case 'zout': zoomCentre(1 / 1.6); break;
+        case 'zfit': view.z = 1; apply(); break;
         case 'cancel': close(null); break;
         case 'done': {
           b.disabled = true;

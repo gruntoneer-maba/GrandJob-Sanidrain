@@ -92,7 +92,8 @@ Everything saves as you type.
 4. **Crop:** drag over the part to keep (leave out the search box and buttons), then tap **Apply crop**.
 5. **Lines:** choose **Storm**, **Foul**, **Combined** or **Unknown**, and drag along each drain in the direction of flow. Each line gets an arrow at the end. Start a line at the end of another to carry it on.
 6. **Labels:** choose **Label** and tap each manhole, gully or junction. Tap a ready-made code such as **FMH1** or **SG1** (the number goes up by itself), or type your own. Drag a label to move it; tap it to change or delete it.
-7. **Undo** takes back the last thing you drew. Tap **Done**.
+7. **Zoom:** pinch with two fingers to zoom in on a small area, and move two fingers to look around. Lines and labels go exactly where you put them, at any zoom. You can also use **+** and **−**, **Move** to drag the picture with one finger, and **Fit** to see it all again. On a PC, use the mouse wheel.
+8. **Undo** takes back the last thing you drew. Tap **Done**.
 
 To change it later, tap **Edit drawing**. On a Windows PC or tablet, take a screenshot with Windows key + Shift + S, then tap **Paste the screenshot** (or press Ctrl+V).
 

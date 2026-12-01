@@ -510,8 +510,11 @@ div.field > span { display: block; font-size: 15px; font-weight: 650; margin-bot
 .draw-bar { display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 8px) 12px 8px; background: var(--green); border-bottom: 3px solid var(--amber); }
 .draw-bar h2 { flex: 1; margin: 0; font-size: 18px; text-align: center; }
 .draw-bar .btn { min-height: 42px; }
-.draw-stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 8px; }
-.draw-stage canvas { touch-action: none; display: block; background: #fff; box-shadow: 0 0 0 1px #2b3138; }
+.draw-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.draw-stage canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; touch-action: none; display: block; background: #fff; box-shadow: 0 0 0 1px #2b3138; will-change: transform; }
+.draw-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+.draw-zoom button { min-width: 48px; min-height: 48px; padding: 0 8px; border: 2px solid #3A424B; border-radius: 12px; background: rgba(27,32,38,0.88); color: #fff; font-size: 24px; font-weight: 700; line-height: 1; cursor: pointer; }
+.draw-zoom .zfit { font-size: 13px; }
 .draw-hint { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; min-height: 40px; padding: 6px 14px; font-size: 14px; color: #D6DCE2; }
 .draw-hint .link { color: #fff; }
 .draw-tools { display: flex; gap: 6px; overflow-x: auto; padding: 8px 10px calc(8px + var(--safe-bottom)); background: #1B2026; }

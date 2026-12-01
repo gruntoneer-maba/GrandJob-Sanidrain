@@ -19,6 +19,30 @@ export function tint(hex, amount) {
   return `#${mix(r)}${mix(g)}${mix(b)}`;
 }
 
+/**
+ * Lays photos out large: two portrait (or square) photos share a row, any
+ * other photo gets a row of its own across the full width.
+ * @param sizes [{w, h}] picture sizes in pixels
+ * @returns [{ items: [index], h, cellW }] row height and cell width in points
+ */
+export function planPhotoRows(sizes, width, gap, maxH) {
+  const rows = [];
+  const tall = (s) => s && s.h / s.w >= 0.9;
+  for (let i = 0; i < sizes.length;) {
+    const a = sizes[i];
+    if (tall(a) && tall(sizes[i + 1])) {
+      const cellW = (width - gap) / 2;
+      const b = sizes[i + 1];
+      rows.push({ items: [i, i + 1], cellW, h: Math.min(maxH, cellW * Math.max(a.h / a.w, b.h / b.w)) });
+      i += 2;
+    } else {
+      rows.push({ items: [i], cellW: width, h: Math.min(maxH, width * (a.h / a.w)) });
+      i += 1;
+    }
+  }
+  return rows;
+}
+
 export function formatDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -42,18 +66,59 @@ export class ReportWriter {
    * @param o.contractorLogo  JPEG bytes of Sanidrain's logo for the "carried out by" line
    * @param o.rightLines extra small lines under the date (e.g. the client's job number)
    * @param o.footer     text at the bottom left of every page
+   * @param o.theme      'sanidrain' for Sanidrain's own reports (navy band, red accents)
    */
   constructor(o) {
     this.o = o;
     this.brand = o.brand || {};
     const primary = /^#[0-9a-f]{6}$/i.test(this.brand.colour || '') ? this.brand.colour : COLOURS.primary;
+    this.theme = o.theme === 'sanidrain';
     this.C = { ...GREYS, primary, accent: COLOURS.accent, head: tint(primary, 0.88) };
+    if (this.theme) Object.assign(this.C, { primary: COLOURS.primary, deep: COLOURS.deep, accent: COLOURS.red, red: COLOURS.red, head: COLOURS.primary, headInk: '#FFFFFF', panel: '#EEF4FB', rule: '#CBD8E8' });
     this.doc = new PdfDoc({ title: o.docTitle || o.title, author: this.brand.contractor?.name || this.brand.name || 'GrandJob Sanidrain', producer: o.producer || 'GrandJob Sanidrain' });
     this.y = 0;
     this.firstHeader();
   }
 
+  /** Sanidrain's own reports: navy band with the logo on a white card. */
+  firstHeaderThemed() {
+    const { doc, brand, C, o } = this;
+    doc.addPage();
+    const bandH = 122;
+    doc.rect(0, 0, A4.width, bandH, { fill: C.primary });
+    doc.rect(0, bandH, A4.width, 4, { fill: C.red });
+    if (o.logo) {
+      doc.rect(M, 24, 196, 74, { fill: '#FFFFFF' });
+      doc.drawImageFit(doc.addJpeg(o.logo), M + 8, 30, 180, 62);
+    } else {
+      doc.text(M, 66, brand.name || 'Report', { size: 20, bold: true, color: '#FFFFFF' });
+    }
+    const R = A4.width - M;
+    let ry = 48;
+    for (const t of wrapText(String(o.title || '').toUpperCase(), 22, 240, true).slice(0, 2)) {
+      doc.textRight(R, ry, t, { size: 22, bold: true, color: '#FFFFFF' });
+      ry += 24;
+    }
+    doc.textRight(R, ry, `Ref ${o.ref}`, { size: 11, bold: true, color: '#FFFFFF' });
+    ry += 14;
+    doc.textRight(R, ry, formatDate(o.date), { size: 9, color: '#C9D9EE' });
+    ry += 12;
+    for (const r of (o.rightLines || []).filter(Boolean).slice(0, 2)) {
+      doc.textRight(R, ry, wrapText(r, 8.5, 240, true)[0], { size: 8.5, color: '#C9D9EE' });
+      ry += 11;
+    }
+    const contact = [String(brand.address || '').replace(/\s*\n\s*/g, ', '), brand.phone, brand.email, brand.website,
+      brand.vatNumber && `VAT ${brand.vatNumber}`, brand.regNumber && `Reg ${brand.regNumber}`].filter(Boolean).join('  ·  ');
+    let cy = bandH + 20;
+    for (const line of wrapText(contact, 8, W).slice(0, 2)) {
+      doc.text(M, cy, line, { size: 8, color: C.grey });
+      cy += 11;
+    }
+    this.y = cy + 18;
+  }
+
   firstHeader() {
+    if (this.theme) { this.firstHeaderThemed(); return; }
     const { doc, brand, C, o } = this;
     doc.addPage();
     doc.rect(0, 0, A4.width, 6, { fill: C.primary });
@@ -110,6 +175,15 @@ export class ReportWriter {
 
   nextPage() {
     const { doc, C, o, brand } = this;
+    if (this.theme) {
+      doc.addPage();
+      doc.rect(0, 0, A4.width, 40, { fill: C.primary });
+      doc.rect(0, 40, A4.width, 3, { fill: C.red });
+      doc.text(M, 25, brand.name || o.title, { size: 10, bold: true, color: '#FFFFFF' });
+      doc.textRight(A4.width - M, 25, `${o.title} · Ref ${o.ref}`, { size: 9, color: '#C9D9EE' });
+      this.y = 72;
+      return;
+    }
     doc.addPage();
     doc.rect(0, 0, A4.width, 6, { fill: C.primary });
     doc.text(M, 30, brand.name || o.title, { size: 10, bold: true, color: C.ink });
@@ -124,6 +198,13 @@ export class ReportWriter {
   heading(title, keep = 30) {
     this.y += 4;
     this.ensure(22 + keep);
+    if (this.theme) {
+      this.doc.rect(M, this.y - 10, 4, 13, { fill: this.C.red });
+      this.doc.text(M + 11, this.y, title, { size: 12, bold: true, color: this.C.primary });
+      this.doc.line(M, this.y + 7, M + W, this.y + 7, { color: this.C.rule });
+      this.y += 23;
+      return;
+    }
     this.doc.text(M, this.y, title, { size: 11, bold: true, color: this.C.primary });
     this.doc.line(M, this.y + 5, M + W, this.y + 5, { color: this.C.rule });
     this.y += 20;
@@ -157,8 +238,15 @@ export class ReportWriter {
   twoColumns(leftTitle, left, rightTitle, right) {
     const colW = (W - 20) / 2;
     this.ensure(60);
-    this.doc.text(M, this.y, leftTitle, { size: 11, bold: true, color: this.C.primary });
-    this.doc.text(M + colW + 20, this.y, rightTitle, { size: 11, bold: true, color: this.C.primary });
+    if (this.theme) {
+      for (const [x, t] of [[M, leftTitle], [M + colW + 20, rightTitle]]) {
+        this.doc.rect(x, this.y - 10, 4, 13, { fill: this.C.red });
+        this.doc.text(x + 11, this.y, t, { size: 12, bold: true, color: this.C.primary });
+      }
+    } else {
+      this.doc.text(M, this.y, leftTitle, { size: 11, bold: true, color: this.C.primary });
+      this.doc.text(M + colW + 20, this.y, rightTitle, { size: 11, bold: true, color: this.C.primary });
+    }
     this.doc.line(M, this.y + 5, M + W, this.y + 5, { color: this.C.rule });
     this.y += 22;
     const l = this.fieldColumn(M, this.y, colW, left.filter(Boolean));
@@ -217,8 +305,8 @@ export class ReportWriter {
       let x = M;
       cols.forEach((c, i) => {
         heads[i].forEach((t, j) => {
-          if (c.align === 'right') doc.textRight(x + c.w - padX, this.y + 13 + j * 10, t, { size: 8, bold: true, color: C.ink });
-          else doc.text(x + padX, this.y + 13 + j * 10, t, { size: 8, bold: true, color: C.ink });
+          if (c.align === 'right') doc.textRight(x + c.w - padX, this.y + 13 + j * 10, t, { size: 8, bold: true, color: C.headInk || C.ink });
+          else doc.text(x + padX, this.y + 13 + j * 10, t, { size: 8, bold: true, color: C.headInk || C.ink });
         });
         x += c.w;
       });
@@ -236,6 +324,7 @@ export class ReportWriter {
       });
       const h = 8 + Math.max(...cells.map((c) => c.lines.length * (size + 2.5) + c.sub.length * 9.5)) + 4;
       if (this.y + h > BOTTOM) { this.nextPage(); drawHead(); }
+      if (this.theme && (rows.indexOf(row) % 2)) doc.rect(M, this.y, W, h, { fill: C.panel });
       let x = M;
       cells.forEach((cell, i) => {
         const c = cols[i];
@@ -254,6 +343,13 @@ export class ReportWriter {
     for (const [label, value, bold] of footer) {
       this.ensure(18);
       this.y += 15;
+      if (this.theme && bold) {
+        doc.rect(M + W - 190, this.y - 13, 190, 20, { fill: C.primary });
+        doc.textRight(M + W - 100, this.y, label, { size: 9.5, bold, color: '#FFFFFF' });
+        doc.textRight(M + W - padX, this.y, value, { size: 9.5, bold, color: '#FFFFFF' });
+        this.y += 4;
+        continue;
+      }
       doc.textRight(M + W - 100, this.y, label, { size: 9.5, bold, color: bold ? C.ink : C.grey });
       doc.textRight(M + W - padX, this.y, value, { size: 9.5, bold, color: C.ink });
     }
@@ -279,23 +375,25 @@ export class ReportWriter {
     }
   }
 
-  /** Photos two per row, with caption and time. */
+  /** Photos, large: portrait pairs side by side, others across the page. Caption and time under each. */
   photos(title, list) {
     if (!list.length) return;
-    const cellW = (W - 16) / 2;
-    const cellH = 180;
-    this.heading(`${title} (${list.length})`, cellH + 30);
-    for (let i = 0; i < list.length; i += 2) {
-      this.ensure(cellH + 26);
-      for (let c = 0; c < 2 && i + c < list.length; c++) {
-        const p = list[i + c];
-        const x = M + c * (cellW + 16);
-        this.doc.rect(x, this.y, cellW, cellH, { fill: this.C.panel });
-        this.doc.drawImageFit(this.doc.addJpeg(p.bytes), x + 4, this.y + 4, cellW - 8, cellH - 8);
+    const gap = 16;
+    const imgs = list.map((p) => this.doc.addJpeg(p.bytes));
+    const rows = planPhotoRows(imgs.map((im) => ({ w: im.width, h: im.height })), W, gap, 290);
+    this.heading(`${title} (${list.length})`, rows[0].h + 30);
+    const fill = this.C.panel;
+    for (const row of rows) {
+      this.ensure(row.h + 28);
+      row.items.forEach((idx, c) => {
+        const p = list[idx];
+        const x = M + c * (row.cellW + gap);
+        this.doc.rect(x, this.y, row.cellW, row.h, { fill });
+        this.doc.drawImageFit(imgs[idx], x + 4, this.y + 4, row.cellW - 8, row.h - 8);
         const cap = [p.caption, p.takenAt ? formatDateTime(p.takenAt) : ''].filter(Boolean).join(' · ');
-        if (cap) this.doc.text(x, this.y + cellH + 11, wrapText(cap, 8, cellW)[0], { size: 8, color: this.C.grey });
-      }
-      this.y += cellH + 24;
+        if (cap) this.doc.text(x, this.y + row.h + 12, wrapText(cap, 8.5, row.cellW)[0], { size: 8.5, color: this.C.grey });
+      });
+      this.y += row.h + 26;
     }
   }
 
@@ -310,6 +408,7 @@ export class ReportWriter {
     parties.forEach((p, i) => {
       const x = M + i * (boxW + 16);
       this.doc.text(x, this.y, p.title, { size: 9.5, bold: true, color: this.C.primary });
+      if (this.theme) this.doc.rect(x, this.y + 8, boxW, 3, { fill: this.C.primary });
       const sy = this.y + 8;
       this.doc.rect(x, sy, boxW, sigH, { fill: '#FFFFFF', stroke: this.C.rule });
       if (p.signature) this.doc.drawImageFit(this.doc.addJpeg(p.signature), x + 4, sy + 4, boxW - 8, sigH - 8);
@@ -328,6 +427,14 @@ export class ReportWriter {
     const { o, C } = this;
     return this.doc.build({
       footer: (i, count, d) => {
+        if (this.theme) {
+          d.rect(0, A4.height - 34, A4.width, 34, { fill: C.primary });
+          d.rect(0, A4.height - 34, A4.width, 2, { fill: C.red });
+          const right = `Page ${i + 1} of ${count}`;
+          d.text(M, A4.height - 14, wrapText(o.footer || '', 7.5, W - textWidth(right, 7.5, true) - 12)[0] || '', { size: 7.5, color: '#C9D9EE' });
+          d.textRight(A4.width - M, A4.height - 14, right, { size: 7.5, bold: true, color: '#FFFFFF' });
+          return;
+        }
         const fy = A4.height - 28;
         d.line(M, fy - 12, A4.width - M, fy - 12, { color: C.rule });
         const right = `Page ${i + 1} of ${count}`;
