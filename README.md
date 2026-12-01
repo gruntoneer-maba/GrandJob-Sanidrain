@@ -84,4 +84,4 @@ python3 tests/e2e_help.py        # help screens and the manual PDF
 
 Main files: `www/js/inspection.js` and `inspection-report.js` (the survey inspection report), `draw.js` (drawing on screenshots and photos), `views-survey.js` (the survey screens), `clients.js` (client companies and their ready-made layouts), `admin-clients.js`, `report.js` (job report).
 
-© CyberCorvus Ltd. Made by Mihai-Andrei Bodogan-Axinte.
+Made by Andrei B. A. for Sanidrain Environmental ATOZ LTD. © CyberCorvus Ltd. Credits and licences: Settings → About in the app.

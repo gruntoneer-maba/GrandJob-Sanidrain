@@ -499,7 +499,9 @@ with sync_playwright() as p:
     # ---------- settings screen
     page.goto(APP + '#/settings')
     expect(page.locator('.about')).to_contain_text('GrandJob Sanidrain')
-    expect(page.locator('.about')).to_contain_text('Mihai-Andrei Bodogan-Axinte')
+    expect(page.locator('.about')).to_contain_text('Made by Andrei B. A. for Sanidrain Environmental ATOZ LTD')
+    page.click('.credits summary')
+    expect(page.locator('.credits')).to_contain_text('Map imagery © Google')
     expect(page.locator('.rows', has_text='Client companies')).to_contain_text('4 clients: Clear Pest Control, Owl Pest Control, Rentokil, Test Facilities Ltd')
     shot(page, '15-settings')
     browser.close()

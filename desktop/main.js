@@ -89,7 +89,7 @@ app.whenReady().then(() => {
 
   // Camera for photos and receipts; nothing else.
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
-    cb(['media', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+    cb(['media', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
   });
 
   const handlers = createHandlers({

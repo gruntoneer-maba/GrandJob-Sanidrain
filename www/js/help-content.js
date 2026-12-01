@@ -593,6 +593,29 @@ Sign out in GrandJob Sanidrain, or remove GrandJob Sanidrain at dropbox.com → 
 `,
   },
   {
+    id: 'credits',
+    group: 'admin',
+    title: 'Credits and licences',
+    summary: 'Who made the app, and the logos, map imagery and libraries it uses.',
+    body: `
+GrandJob Sanidrain was made by **Andrei B. A.** for **Sanidrain Environmental ATOZ LTD**, built on GrandJob. © CyberCorvus Ltd. All rights reserved.
+
+## Logos and pictures
+
+- The Sanidrain name and logo are © Sanidrain Environmental ATOZ LTD.
+- Owl Pest Control, Rentokil and Clear Pest Control names and logos are trademarks of their owners. They appear only on reports made for those companies.
+- Site drawings are drawn on Google Maps screenshots. Map imagery © Google and its data providers; the site drawing page says so.
+- The pictures on the definitions pages come from Sanidrain's report templates.
+
+## Software
+
+- **Android:** Capacitor and its plugins (MIT licence), AndroidX (Apache License 2.0), Google Play services sign-in (Android SDK licence), Eclipse Angus Mail and Activation and Jakarta Activation (Eclipse Public License 2.0 and Eclipse Distribution License 1.0).
+- **Windows:** Electron and Chromium (MIT and BSD licences), electron-builder (MIT licence), Nodemailer (MIT-0 licence).
+
+The full list is in **Settings → About → Credits and licences**.
+`,
+  },
+  {
     id: 'trouble',
     group: 'use',
     title: 'Problems and questions',

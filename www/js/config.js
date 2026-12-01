@@ -6,5 +6,6 @@ export const CONFIG = {
   MS_CLIENT_ID: '__MS_CLIENT_ID__',
   DROPBOX_APP_KEY: '__DROPBOX_APP_KEY__',
   COMPANY_LEGAL: 'CyberCorvus Ltd',
-  AUTHOR: 'Mihai-Andrei Bodogan-Axinte',
+  AUTHOR: 'Andrei B. A.',
+  MADE_FOR: 'Sanidrain Environmental ATOZ LTD',
 };

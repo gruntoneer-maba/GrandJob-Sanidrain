@@ -6,6 +6,7 @@ import { settings, DEFAULT_TERMS, DEFAULT_EMAIL, DEFAULT_SURVEY_EMAIL, formatMon
 import { adminClients, adminClient } from './admin-clients.js';
 import { allClients } from './clients.js';
 import { APP_TITLE } from './brand.js';
+import { CREDITS, MADE_BY, MADE_FOR } from './credits.js';
 import { isLowStock, newFieldId } from './materials.js';
 import { UNITS, libraryFor, tradeName, searchMatch } from './trades.js';
 import { viewRequests, viewStockSync, locationTable, syncStrip, wireSyncStrip } from './views-stock.js';
@@ -69,7 +70,8 @@ export async function viewSettings() {
         <h2>About</h2>
         <p><strong>${h(APP_TITLE)}</strong><br>Version ${h(version)}</p>
         <p>Site surveys, job reports and sign-off for Sanidrain’s drain cleaning and pest control work, in each client company’s own layout. Your data stays on this device and in your own backups.</p>
-        <p>Made by ${h(CONFIG.AUTHOR)}.<br>© ${new Date().getFullYear()} ${h(CONFIG.COMPANY_LEGAL)}. All rights reserved.</p>
+        <p>Made by <strong>${h(MADE_BY)}</strong> for <strong>${h(MADE_FOR)}</strong>.<br>© ${new Date().getFullYear()} ${h(CONFIG.COMPANY_LEGAL)}. All rights reserved.</p>
+        <details class="credits"><summary>Credits and licences</summary><dl>${CREDITS.map(([k, v]) => `<dt>${h(k)}</dt><dd>${h(v)}</dd>`).join('')}</dl></details>
       </div>
     </main>`);
   $('#eng').onchange = async (e) => { await settings.setCurrentEngineer(e.target.value); toast('Saved'); };

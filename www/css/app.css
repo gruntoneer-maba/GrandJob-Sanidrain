@@ -204,6 +204,9 @@ textarea.input { min-height: 120px; resize: vertical; }
 .kv dd { margin: 0; }
 .code { font-size: 28px; font-weight: 800; letter-spacing: 0.12em; padding: 10px 14px; background: var(--amber-tint); border-radius: var(--radius-s); display: inline-block; }
 .about { color: var(--muted); font-size: 15px; }
+.credits summary { cursor: pointer; font-weight: 650; color: var(--ink); min-height: 44px; display: flex; align-items: center; }
+.credits dt { font-weight: 700; color: var(--ink); margin-top: 10px; font-size: 14px; }
+.credits dd { margin: 2px 0 0; font-size: 14px; }
 
 /* ---------- toast + modal ---------- */
 #toast {

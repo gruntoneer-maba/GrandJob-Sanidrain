@@ -299,6 +299,7 @@ export function buildInspectionReport(job, assets) {
     if (i === 0) section('drawing');
     heading(i === 0 ? 'Site drawing' : `Site drawing ${i + 1}`, 300);
     doc.text(M, y - 6, 'This sketch is not to scale and does not represent the exact routing of the drainage system.', { size: 8, bold: !modern, color: modern ? GREY : INK });
+    doc.textRight(M + W, bottom + 6, 'Imagery © Google', { size: 6.5, color: GREY });
     y += 10;
     const boxH = bottom - y - (dr.caption ? 20 : 4);
     const { h } = doc.drawImageFit(doc.addJpeg(dr.bytes), M, y, W, boxH);
