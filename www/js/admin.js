@@ -4,6 +4,8 @@ import { MS_MAIL, currentMailAuth, microsoftMailReady, signInMail, signOutMail }
 import { db } from './db.js';
 import { settings, DEFAULT_TERMS, DEFAULT_EMAIL, DEFAULT_SURVEY_EMAIL, formatMoney } from './settings.js';
 import { adminClients, adminClient } from './admin-clients.js';
+import { adminCloud } from './admin-cloud.js';
+import { placeLabel } from './cloud-places.js';
 import { allClients } from './clients.js';
 import { APP_TITLE } from './brand.js';
 import { CREDITS, MADE_BY, MADE_FOR } from './credits.js';
@@ -16,7 +18,7 @@ import { formatDateTime } from './report.js';
 import { requireAdmin, isAdminUnlocked, lockAdmin, chooseNewPin, savePin, verifyPinEntry } from './admin-lock.js';
 import { companyForm, readCompanyForm, wireLogo, restoreFromFile } from './setup.js';
 import {
-  runBackup, createBackupBytes, listLocalBackups, readLocalBackup, sendTestEmail,
+  runBackup, backupMessage, createBackupBytes, listLocalBackups, readLocalBackup, sendTestEmail,
 } from './services.js';
 import { backupFileName } from './backup.js';
 import * as native from './native.js';
@@ -65,6 +67,7 @@ export async function viewSettings() {
         ${row('/admin/materials', 'Materials and stock', lowCount ? `${lowCount} low on stock` : '', lowCount ? '<span class="badge">!</span>' : '')}
         ${row('/admin/engineers', 'Engineers', `${engineers.length} engineer${engineers.length === 1 ? '' : 's'}`)}
         ${row('/admin/backup', 'Backup and restore', backup.lastBackupAt ? `Last backup ${formatDateTime(backup.lastBackupAt)}` : 'Not backed up yet')}
+        ${row('/admin/cloud', 'Cloud storage', await cloudSummary(backup))}
         <button class="row" id="pin"><span class="row-main"><span class="row-title">Change admin PIN</span></span>${lock}</button>
         ${unlocked ? '<button class="row" id="lock"><span class="row-main"><span class="row-title">Lock admin settings now</span></span></button>' : ''}
       </div>
@@ -72,7 +75,8 @@ export async function viewSettings() {
         <h2>About</h2>
         <p><strong>${h(APP_TITLE)}</strong><br>Version ${h(version)}</p>
         <p class="hint" id="licenceInfo">${lic.ok ? `Activated${lic.name ? ` for ${h(lic.name)}` : ''}${lic.expires ? ` until ${h(lic.expires)}` : ''}` : 'Not activated'} · Install ID ${h(await installId())}</p>
-        <p>Site surveys, job reports and sign-off for Sanidrain’s drain cleaning and pest control work, in each client company’s own layout. Your data stays on this device and in your own backups.</p>
+        <p>Site surveys, job reports and sign-off for Sanidrain’s drain cleaning and pest control work, in each client company’s own layout. Your data stays on this device and in the backups and cloud folders you choose. No tracking or analytics.</p>
+        <p><button class="link" data-go="/help/privacy">Privacy and data protection (GDPR)</button></p>
         <p>Made by <strong>${h(MADE_BY)}</strong> for <strong>${h(MADE_FOR)}</strong>.<br>© ${new Date().getFullYear()} ${h(CONFIG.COMPANY_LEGAL.replace(/\.$/, ""))}. All rights reserved.</p>
         <details class="credits"><summary>Credits and licences</summary><dl>${CREDITS.map(([k, v]) => `<dt>${h(k)}</dt><dd>${h(v)}</dd>`).join('')}</dl></details>
       </div>
@@ -108,6 +112,7 @@ export async function viewAdmin(page, sub) {
     case 'requests': return viewRequests();
     case 'sync': return viewStockSync();
     case 'backup': return adminBackup();
+    case 'cloud': return adminCloud();
     default: go('/settings', { replace: true });
   }
 }
@@ -151,6 +156,7 @@ async function adminTerms() {
   render(`${bar({ title: 'Terms and conditions', back: '/settings' })}
     <main><div class="card">
       <p class="hint">Printed on every report and shown to the customer before they sign. ${t.updatedAt ? `Last changed ${h(formatDateTime(t.updatedAt))}.` : ''}</p>
+      <p class="hint">Clause 10 is the data protection (GDPR) statement. <strong>{company}</strong> and <strong>{email}</strong> are filled in with the company the report is issued by: Sanidrain for its own customers, or the client company on its reports. Have the wording checked by whoever handles GDPR for Sanidrain.</p>
       <textarea class="input terms-edit" id="terms">${h(t.text)}</textarea>
       <label class="agree"><input type="checkbox" id="req" ${t.requireAcceptance !== false ? 'checked' : ''}><span>Customer must tick “I accept the terms” before signing</span></label>
       <button class="link" id="reset">Start again from the template</button>
@@ -643,18 +649,26 @@ async function adminEngineers() {
 
 // ---- backup ----------------------------------------------------------------
 
+async function cloudSummary(backup) {
+  const rc = await settings.reportCloud();
+  const parts = [];
+  if (backup.places.length) parts.push(`Backups: ${backup.places.map((p) => p.provider || 'cloud').join(', ')}`);
+  if (rc.mode !== 'off') parts.push(`PDFs: ${rc.provider || 'cloud folder'}`);
+  return parts.join(' · ') || 'Google Drive, OneDrive, Dropbox and more';
+}
+
 async function adminBackup() {
   const b = await settings.backup();
   const company = await settings.company();
   const locals = await listLocalBackups();
-  const driveOk = b.driveUri ? await native.canWriteSavedLocation(b.driveUri) : false;
+
   render(`${bar({ title: 'Backup and restore', back: '/settings', right: helpButton('backup') })}
     <main>
       <div class="card">
         <h2>Status</h2>
         <dl class="kv">
           <dt>Last backup</dt><dd>${b.lastBackupAt ? h(formatDateTime(b.lastBackupAt)) : 'Never'}</dd>
-          <dt>Google Drive</dt><dd>${b.driveUri ? `${h(b.driveName || 'Linked file')}${b.lastDriveAt ? `, ${h(formatDateTime(b.lastDriveAt))}` : ''}${b.driveUri && !driveOk && native.isApp() ? ' · <span class="neg">access lost, link it again</span>' : ''}` : 'Not linked'}</dd>
+          <dt>Cloud</dt><dd>${b.places.length ? b.places.map((p) => `${h(placeLabel(p))}${p.lastAt ? `, ${h(formatDateTime(p.lastAt))}` : ''}`).join('<br>') : 'Not set up: backups stay on this device'}</dd>
         </dl>
         ${b.lastError ? `<p class="error-text">${h(b.lastError)}</p>` : ''}
         <div class="stack" style="margin-top:12px"><button class="btn go block" id="now">Back up now</button></div>
@@ -678,13 +692,10 @@ async function adminBackup() {
       </form>
 
       <div class="card">
-        <h2>Google Drive</h2>
-        <p class="hint">${native.isDesktop()
-          ? 'Install Google Drive for desktop, then choose a folder inside it (usually G:\\My Drive). The app updates the same backup file there every time, and Drive keeps earlier versions of it.'
-          : 'Choose a place in Google Drive once (tap “Drive” in the picker). The app then updates that same backup file every time. Drive keeps earlier versions of the file (Manage versions).'}</p>
+        <h2>Cloud storage</h2>
+        <p class="hint">Send every backup to Google Drive, OneDrive, Dropbox, Box or another cloud service (up to 3 at once).</p>
         <div class="stack" style="margin-top:8px">
-          <button class="btn block" id="drive">${b.driveUri ? 'Change Google Drive location' : native.isDesktop() ? 'Choose Google Drive folder' : 'Choose Google Drive location'}</button>
-          ${b.driveUri ? '<button class="btn block" id="unlink">Stop saving to Google Drive</button>' : ''}
+          <button class="btn block" data-go="/admin/cloud">${b.places.length ? 'Manage cloud storage' : 'Set up cloud storage'}</button>
           <button class="btn block" id="saveAs">Save a dated copy to…</button>
           <button class="btn block" id="share">Share a backup file</button>
         </div>
@@ -733,30 +744,10 @@ async function adminBackup() {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Backing up…';
     try {
-      const r = await runBackup();
-      toast(`Backed up (${formatBytes(r.size)})${r.drive ? ' to this device and Google Drive' : r.local ? ' to this device' : ''}${r.driveError ? `. Google Drive failed: ${r.driveError}` : ''}`, 6000);
+      toast(backupMessage(await runBackup()), 7000);
     } catch (e) { toast(friendlyError(e), 6000); }
     adminBackup();
   };
-  $('#drive').onclick = async () => {
-    if (!(await ensurePassword())) return;
-    if (!native.isApp()) { toast(`Linking Google Drive works in the ${APP_TITLE} app on Android or Windows.`); return; }
-    try {
-      toast('Preparing backup…', 20000);
-      const bytes = await createBackupBytes();
-      const r = await native.chooseSaveLocation('Sanidrain-GrandJob-backup.gjbackup', bytes);
-      const now = new Date().toISOString();
-      await settings.saveBackup({ driveUri: r.uri, driveName: r.name, lastDriveAt: now, lastBackupAt: now, lastError: r.persisted ? null : 'This location can’t be updated automatically. Choose Google Drive in the picker.' });
-      toast(r.persisted ? 'Google Drive linked and backed up' : 'Saved, but automatic updates aren’t possible there', 6000);
-    } catch (e) {
-      if (!/no location|cancel/i.test(e?.message || '')) toast(friendlyError(e), 6000);
-    }
-    adminBackup();
-  };
-  $('#unlink')?.addEventListener('click', async () => {
-    await settings.saveBackup({ driveUri: '', driveName: '', lastDriveAt: null });
-    adminBackup();
-  });
   $('#saveAs').onclick = async () => {
     if (!(await ensurePassword())) return;
     try {

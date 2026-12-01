@@ -103,18 +103,34 @@ with sync_playwright() as p:
     assert calls(page, 'saveAs')[0]['args']['fileName'].endswith('.pdf')
     print('save PDF OK')
 
-    # Backups: Google Drive folder + local copies
+    # Cloud storage: backups to a synced Google Drive folder, plus copies of report PDFs
     page.goto(APP + '#/admin/backup')
-    expect(page.locator('#drive')).to_have_text('Choose Google Drive folder')
-    page.click('#drive')
-    expect(page.locator('.kv')).to_contain_text('G:\\My Drive\\GrandJob', timeout=10000)
-    page.click('#now')
-    expect(page.locator('#toast')).to_contain_text('to this device and Google Drive', timeout=10000)
+    page.click('[data-go="/admin/cloud"]')
+    expect(page.locator('#addPlace')).to_have_text('Add a cloud place')
+    page.click('#addPlace')
+    expect(page.locator('.lines')).to_contain_text('Google Drive', timeout=10000)
+    page.click('#pickFolder')
+    expect(page.locator('.kv')).to_contain_text('Google Drive', timeout=10000)
+    page.screenshot(path=os.path.join(SHOTS, '40-desktop-cloud.png'), full_page=True)
+    page.click('#backupNow')
+    expect(page.locator('#toast')).to_contain_text('Backed up', timeout=10000)
+    expect(page.locator('#toast')).to_contain_text('Google Drive')
     w = calls(page, 'writeToFolder')
     assert len(w) == 2 and w[0]['args']['folder'] == 'G:\\My Drive\\GrandJob' and w[1]['args']['fileName'] == w[0]['args']['fileName'], w
+    page.goto(APP + '#/admin/backup')
+    expect(page.locator('.kv')).to_contain_text('Google Drive')
     expect(page.locator('[data-restore]')).to_have_count(1)
-    page.screenshot(path=os.path.join(SHOTS, '40-desktop-backup.png'))
-    print('backups OK')
+    print('cloud backups OK')
+    # a signed job: save its PDF to the cloud folder
+    page.goto(APP + '#/')
+    page.locator('#paneList .docket').first.click()
+    expect(page.locator('#cloud')).to_have_text('Save to Google Drive')
+    page.click('#cloud')
+    expect(page.locator('#toast')).to_contain_text('to Google Drive', timeout=10000)
+    w = calls(page, 'writeToFolder')
+    assert w[-1]['args']['fileName'].endswith('.pdf') and w[-1]['args']['folder'] == 'G:\\My Drive\\GrandJob', w[-1]
+    expect(page.locator('#cloudInfo')).to_contain_text('just now')
+    print('report PDF to cloud OK')
 
     # Camera: take a photo with the PC/tablet camera
     page.goto(APP + '#/')

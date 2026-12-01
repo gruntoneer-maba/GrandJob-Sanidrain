@@ -8,7 +8,7 @@ import { db } from './db.js';
 import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
 import { formatDateTime } from './report.js';
-import { maybeAutoBackup } from './services.js';
+import { maybeAutoBackup, autoCopyReport } from './services.js';
 import { getClient } from './clients.js';
 import { sectionsFor, formHtml, wireForm, missingRequired, filledSections, displayValue } from './forms.js';
 import {
@@ -18,7 +18,7 @@ import {
 import { openDrawing } from './draw.js';
 import { photoCards, blobUrls, PHOTO_INPUTS } from './photos-ui.js';
 import { clientLogoUrls, logoThumb, pickClient } from './clients-ui.js';
-import { emailFlow, shareReport, savePdfAs } from './report-actions.js';
+import { emailFlow, shareReport, savePdfAs, cloudButton, wireCloudButton } from './report-actions.js';
 import { requireAdmin } from './admin-lock.js';
 import { openMaps, isDesktop } from './native.js';
 import { searchMatch } from './trades.js';
@@ -501,6 +501,7 @@ export async function viewSurveySign(id, who) {
       delete sv.pendingContact;
       await db.putJob(job);
       maybeAutoBackup();
+      autoCopyReport(job, 'survey').catch(() => {});
       go(`/sdone/${job.id}`, { replace: true });
     } catch (e) {
       toast(friendlyError(e));
@@ -590,6 +591,7 @@ async function viewSurveySummary(job) {
         <button class="btn block" id="email">Email the survey report</button>
         <button class="btn block" id="share">Share PDF</button>
         <button class="btn block" id="save">Save PDF to…</button>
+        ${await cloudButton(job, 'survey')}
         ${jobStarted ? `<button class="btn primary block" data-go="/job/${h(job.id)}">Open the job</button>` : ''}
       </div>
       ${jobStarted ? '' : '<p style="text-align:center;margin-top:18px"><button class="link" id="reopen">Reopen the survey to change it (admin)</button></p>'}
@@ -598,6 +600,7 @@ async function viewSurveySummary(job) {
   $('#email').onclick = () => emailFlow(job, 'survey');
   $('#share').onclick = () => shareReport(job, 'survey');
   $('#save').onclick = () => savePdfAs(job, 'survey');
+  wireCloudButton(job, 'survey');
   $('#start')?.addEventListener('click', () => startJob(job));
   $('#reopen')?.addEventListener('click', async () => {
     if (!(await requireAdmin('Enter the admin PIN to reopen a signed survey.'))) return;

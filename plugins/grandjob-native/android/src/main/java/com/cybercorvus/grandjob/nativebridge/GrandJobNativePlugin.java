@@ -439,7 +439,66 @@ public class GrandJobNativePlugin extends Plugin {
                 copyFileToUri(fileFromPath(call.getString("path", "")), uri);
                 call.resolve(describeUri(uri, true));
             } catch (SecurityException e) {
-                call.reject("GrandJob no longer has access to the backup file. Choose the Google Drive location again in Backup settings.", "NO_ACCESS", e);
+                call.reject("GrandJob no longer has access to the backup file. Add the cloud location again in Settings → Cloud storage.", "NO_ACCESS", e);
+            } catch (Exception e) {
+                call.reject(describe(e), "WRITE", e);
+            }
+        });
+    }
+
+    /** Choose a folder (from any app that offers folders) to keep report PDFs in. */
+    @PluginMethod
+    public void pickFolder(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        startActivityForResult(call, intent, "folderPicked");
+    }
+
+    @ActivityCallback
+    private void folderPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Uri uri = pickedUri(result);
+        if (uri == null) {
+            call.reject("No location chosen.", "CANCELLED");
+            return;
+        }
+        boolean persisted = persist(uri);
+        JSObject ret = new JSObject();
+        ret.put("uri", uri.toString());
+        ret.put("persisted", persisted);
+        ret.put("provider", uri.getAuthority() != null ? uri.getAuthority() : "");
+        String name = null;
+        try {
+            DocumentFile d = DocumentFile.fromTreeUri(getContext(), uri);
+            if (d != null) name = d.getName();
+        } catch (Exception ignored) {
+        }
+        ret.put("name", name != null ? name : "");
+        call.resolve(ret);
+    }
+
+    /** Write `path` as `fileName` into a chosen folder, replacing a file of the same name. */
+    @PluginMethod
+    public void writeToFolder(PluginCall call) {
+        io.execute(() -> {
+            try {
+                Uri tree = Uri.parse(call.getString("uri", ""));
+                String fileName = call.getString("fileName", "report.pdf");
+                String mime = call.getString("mimeType", "application/pdf");
+                DocumentFile dir = DocumentFile.fromTreeUri(getContext(), tree);
+                if (dir == null || !dir.canWrite()) throw new SecurityException("no access");
+                DocumentFile target = dir.findFile(fileName);
+                if (target == null) target = dir.createFile(mime, fileName);
+                if (target == null) throw new IOException("Couldn't create the file in that folder.");
+                copyFileToUri(fileFromPath(call.getString("path", "")), target.getUri());
+                JSObject ret = new JSObject();
+                ret.put("name", target.getName() != null ? target.getName() : fileName);
+                call.resolve(ret);
+            } catch (SecurityException e) {
+                call.reject("GrandJob no longer has access to that folder. Choose it again in Settings → Cloud storage.", "NO_ACCESS", e);
             } catch (Exception e) {
                 call.reject(describe(e), "WRITE", e);
             }

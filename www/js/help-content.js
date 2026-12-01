@@ -424,7 +424,7 @@ Common problems:
     id: 'backup',
     group: 'admin',
     title: 'Backups and restore',
-    summary: 'Encrypted backups, Google Drive, automatic backups and restoring onto another device.',
+    summary: 'Encrypted backups, cloud copies, automatic backups and restoring onto another device.',
     body: `
 Open **Settings → Backup and restore** (admin PIN).
 
@@ -435,7 +435,7 @@ Backups are encrypted (AES-256) with a backup password. Without it a backup can'
 ## Where backups go
 
 - **Copies on the device:** the last few backups are kept on the device. **Save a dated copy to…** puts one anywhere you like.
-- **Google Drive:** tap **Choose Google Drive location**. In the picker, open the menu, tap **Drive**, pick a folder and save. From then on GrandJob Sanidrain updates that file with every backup, and Drive keeps earlier versions of it.
+- **Cloud storage:** send every backup to Google Drive, OneDrive, Dropbox, Box or another cloud service, up to 3 at once. See [[cloud|Cloud storage]].
 - **Share a backup file:** send a backup to another device or person.
 
 ## Automatic backups
@@ -450,6 +450,82 @@ Tap **Restore from a backup file** here, or **Restore from a backup** on the wel
 - **Company setup only:** company details, logo, terms, email settings, engineers, PIN and the stock list. Use this to set up another engineer's device.
 
 > Restoring everything replaces what's on the device. Back it up first if it holds anything you need.
+`,
+  },
+  {
+    id: 'cloud',
+    group: 'admin',
+    title: 'Cloud storage',
+    summary: 'Backups and report PDFs in Google Drive, OneDrive, Dropbox, Box and other cloud services.',
+    body: `
+Open **Settings → Cloud storage** (admin PIN). It does two things: keeps backups in the cloud, and keeps a copy of every signed report and survey PDF in a cloud folder.
+
+## Backups in the cloud
+
+Tap **Add a cloud place**. You can add up to 3, for example Google Drive and Dropbox, so there's always a second copy.
+
+- **Android:** the "Save to" screen opens. Open its menu (☰) and pick the cloud app: **Drive**, **OneDrive**, **Dropbox**, **Box**, **Nextcloud**, **MEGA**, **pCloud**… The app has to be installed and signed in. Choose a folder and tap **Save**.
+- **Windows:** choose a folder inside a cloud folder synced to the PC: Google Drive for desktop (usually **G:\\My Drive**), **OneDrive**, **Dropbox**, **iCloud Drive** or **Box Drive**.
+
+Every backup then updates the same file in each place. Most cloud services keep earlier versions of the file too. **Back up to all places now** does it straight away. If a place stops working (for example after signing out of that app), it shows **access lost**: remove it and add it again.
+
+## Report and survey PDFs
+
+Choose where signed PDFs should go:
+
+- **Google Drive (sign in with Google), on Android:** sign in once. Reports go into a **Sanidrain reports** folder in My Drive. To use a folder the whole office can see, tap **Use a shared Google Drive folder…** and paste the folder's link.
+- **A folder from another cloud app, on Android:** for apps that offer folders in the picker, such as Nextcloud or OneDrive.
+- **A synced cloud folder, on Windows:** any folder in Google Drive, OneDrive, Dropbox, iCloud Drive or Box Drive.
+
+From then on, each signed survey and job report is saved there automatically as a PDF. Tick or untick **Signed site surveys** and **Signed job reports** to choose which. If there's no signal, the PDF waits and is sent the next time the app is opened. You can also tap **Send waiting PDFs now**. Each report also has a **Save to…** button to send it again.
+
+## Other ways
+
+- **Share PDF** sends a report to any app: Google Drive, OneDrive, Dropbox, WhatsApp, email…
+- **Save PDF to…** saves one copy wherever you pick.
+- **Share a backup file** and **Save a dated copy to…** are in **Backup and restore**.
+
+> Report PDFs contain customers' personal details. Use a business cloud account, share the folder only with the people who need it, and see [[privacy|Privacy and data protection]].
+`,
+  },
+  {
+    id: 'privacy',
+    group: 'admin',
+    title: 'Privacy and data protection (GDPR)',
+    summary: 'What the app keeps, where it goes, and how to answer a customer’s data request.',
+    body: `
+Sanidrain Environmental A to Z Ltd is the **controller** of its own customers' personal data. When Sanidrain works for a client company such as Owl, Rentokil or Clear Pest Control, that company is the controller and Sanidrain is its **processor**: follow the client's instructions and its own privacy terms. The data protection statement printed on Sanidrain's reports is clause 10 of **Settings → Terms and conditions**. Have it checked by whoever handles GDPR for Sanidrain.
+
+## What the app keeps
+
+- Customer names, addresses, phone numbers and emails, signatures, and photos and drawings of the property.
+- Engineer names and signatures, job details, materials and expenses.
+- No tracking, no advertising and no analytics. Nothing is sent to the app's maker.
+
+## Where it goes
+
+- **On the device:** in the app's private storage. Android's own device backup is switched off for the app, so data isn't copied to Google that way.
+- **Backups:** encrypted with your backup password (AES-256) before they leave the device, wherever they go.
+- **Report and survey PDFs:** **not** encrypted. They go only where you send them: by email, **Share**, **Save PDF to…**, or a folder in **Cloud storage**.
+- **Stock sync files** hold stock numbers and engineer names, not customer details.
+- **Sign-ins** (Google, Microsoft, Dropbox) are kept on the device and used only to reach the account you chose.
+
+## Cloud and email providers
+
+Google, Microsoft, Dropbox, Box and similar services store data for Sanidrain, so they're processors. Use **business** accounts, which come with a data processing agreement (DPA). Keep report folders shared only with staff who need them, and turn on two-step sign-in for those accounts.
+
+## A customer asks about their data
+
+- **To see it or get a copy:** find the job, then **Share PDF** or **Email the report**.
+- **To correct it:** fix the details and send a new report. Keep a note of what changed.
+- **To delete it (when Sanidrain doesn't have to keep it):** delete the job on each device (admin), and delete the PDFs from the cloud folder and emails. Older backups age out as new ones replace them. Encrypted backups kept elsewhere should be deleted by hand if needed.
+- Answer within one month. Complaints go to the Data Protection Commission, www.dataprotection.ie.
+
+## Keeping it safe
+
+- Keep the admin PIN, the backup password and the activation code tool private.
+- Lock phones with a PIN or fingerprint. If a device is lost, tell the office: change the passwords of the cloud accounts it used and sign it out of them.
+- Reports are normally kept for 6 years for tax and accounting, then deleted.
 `,
   },
   {

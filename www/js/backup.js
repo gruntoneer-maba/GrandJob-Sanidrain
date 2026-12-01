@@ -15,7 +15,7 @@ const ITERATIONS = 200000;
 // including the client companies and their report layouts.
 export const SETUP_KV = ['company', 'clients', 'terms', 'smtp', 'emailTemplate', 'surveyEmailTemplate', 'engineers', 'materialFields', 'pin', 'backup', 'setupDone', 'expenseSettings', 'stockSettings', 'syncSettings'];
 // Never restored onto another phone: which engineer uses *this* phone.
-const DEVICE_KV = ['installId', 'licence', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'syncSeen', 'syncSeeded', 'expenseEngineerId'];
+const DEVICE_KV = ['installId', 'licence', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'reportCloud', 'reportCloudAuth', 'reportCloudQueue', 'syncSeen', 'syncSeeded', 'expenseEngineerId'];
 
 async function deriveKey(password, salt) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -153,7 +153,7 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
     await db.bulkKv({ ...kv, ...Object.fromEntries(Object.entries(keepDevice).filter(([, v]) => v !== undefined)) });
   } else {
     const setup = Object.fromEntries(Object.entries(kv).filter(([k]) => SETUP_KV.includes(k)));
-    if (setup.backup) setup.backup = { ...setup.backup, driveUri: '', driveName: '', lastBackupAt: null, lastDriveAt: null, lastError: null };
+    if (setup.backup) setup.backup = { ...setup.backup, driveUri: '', driveName: '', places: [], lastBackupAt: null, lastDriveAt: null, lastError: null };
     if (setup.syncSettings) setup.syncSettings = { ...setup.syncSettings, lastSyncAt: null, lastError: null, lastResult: null, localFolder: '', pathRoot: '' };
     await db.bulkKv(setup);
     await db.clear(['materials', 'movements']);

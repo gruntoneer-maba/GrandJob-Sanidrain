@@ -114,17 +114,17 @@ export function downloadBlob(blob, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-// ---------------------------------------------------------------- Google Drive / save locations
+// ---------------------------------------------------------------- cloud storage / save locations
 
-/** Ask where to keep the backup (e.g. Google Drive). Returns {uri, name, persisted}. */
+/** Ask where to keep the backup (Google Drive, OneDrive, Dropbox…). Returns {uri, name, persisted, provider}. */
 export async function chooseSaveLocation(fileName, bytes) {
   if (isDesktop()) {
-    const folder = await desk().chooseFolder({ title: 'Choose your Google Drive folder for GrandJob Sanidrain backups' });
+    const folder = await desk().chooseFolder({ title: 'Choose a folder in Google Drive, OneDrive, Dropbox or another synced cloud folder' });
     if (!folder) throw new Error('No location chosen.');
     const r = await desk().writeToFolder({ folder, fileName, bytes });
     return { uri: `folder:${folder}|${fileName}`, name: r.path, persisted: true };
   }
-  if (!isNative() || !Native()) throw new Error('Choosing a Google Drive location works in the Android app.');
+  if (!isNative() || !Native()) throw new Error('Choosing a cloud location works in the Android and Windows apps.');
   const path = bytes ? await writeFile(bytes, `share/${fileName}`) : undefined;
   return Native().createDocument({ fileName, mimeType: 'application/octet-stream', path });
 }
@@ -146,6 +146,36 @@ export async function writeToSavedLocation(uri, bytes, tmpName = 'drive-upload.g
 export async function canWriteSavedLocation(uri) {
   if (uri?.startsWith('folder:')) return isDesktop() && desk().canWriteFolder({ folder: uri.slice(7).split('|')[0] });
   if (!isNative() || !Native() || !uri) return false;
+  try { return (await Native().canWrite({ uri })).canWrite; } catch { return false; }
+}
+
+/** Choose a folder for report PDFs. Returns {uri, name, provider}. */
+export async function chooseFolder(title) {
+  if (isDesktop()) {
+    const folder = await desk().chooseFolder({ title });
+    if (!folder) throw new Error('No location chosen.');
+    return { uri: folder, name: folder, provider: folder };
+  }
+  if (!isNative() || !Native()) throw new Error('Choosing a folder works in the Android and Windows apps.');
+  return Native().pickFolder();
+}
+
+/** Write a file into a chosen folder (replacing one with the same name). */
+export async function writeIntoFolder(uri, fileName, bytes, mimeType = 'application/pdf') {
+  if (isDesktop()) return desk().writeToFolder({ folder: uri, fileName, bytes });
+  const tmp = `share/upload-${Date.now()}.tmp`;
+  const path = await writeFile(bytes, tmp);
+  try {
+    return await Native().writeToFolder({ uri, fileName, mimeType, path });
+  } finally {
+    await deleteFile(tmp, 'CACHE');
+  }
+}
+
+export async function canWriteFolder(uri) {
+  if (!uri) return false;
+  if (isDesktop()) return desk().canWriteFolder({ folder: uri });
+  if (!isNative() || !Native()) return false;
   try { return (await Native().canWrite({ uri })).canWrite; } catch { return false; }
 }
 

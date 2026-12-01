@@ -2,6 +2,7 @@
 import { db } from './db.js';
 import { SANIDRAIN, BRAND_LOGO_ID } from './brand.js';
 import { LOCKED_TRADES } from './trades.js';
+import { backupPlaces, DEFAULT_REPORT_CLOUD } from './cloud-places.js';
 
 // A starting template based on the terms published on sanidrain.ie. Check it with
 // Sanidrain before use; admins can change it in Settings → Terms and conditions.
@@ -14,7 +15,10 @@ export const DEFAULT_TERMS = `1. The work described in this report was carried o
 7. We are not responsible for damage that can't be avoided in carrying out the work, for losses that couldn't be foreseen, or for losses not caused by our negligence.
 8. Gravel or debris left after jet washing is not removed by us.
 9. Prices are for normal working hours, Monday to Friday, unless stated otherwise.
-10. Personal data in this report is used only to provide and support the service, in line with GDPR.`;
+10. Data protection (GDPR): {company} is the controller of the personal data in this report: names, address and contact details, signatures, and photos and drawings of the property. Any contractor carrying out the work for {company} uses the data only on its instructions. The data is used to carry out, record and invoice the work, to honour the guarantee and to meet legal obligations (lawful basis: performing the contract, and legal obligation). It is shared only with the engineers who do the work and with service providers that store or send it under data protection agreements (cloud storage and email). Where these providers hold data outside the EEA, GDPR safeguards such as standard contractual clauses apply. Reports are kept for as long as needed for these purposes, normally 6 years after the work for tax and accounting. You can ask to see, correct or delete your data, to restrict or object to its use, or for a copy, by contacting {email}. You can also complain to the Data Protection Commission (www.dataprotection.ie).`;
+
+export const OLD_GDPR_LINE = '10. Personal data in this report is used only to provide and support the service, in line with GDPR.';
+export const GDPR_CLAUSE = DEFAULT_TERMS.split('\n').find((l) => l.startsWith('10. Data protection'));
 
 export const DEFAULT_EMAIL = {
   subject: 'Job report {ref} – {address}',
@@ -64,7 +68,10 @@ export const settings = {
 
   async terms() {
     const t = await db.get('terms');
-    return t || { text: DEFAULT_TERMS, updatedAt: null, requireAcceptance: true };
+    if (!t) return { text: DEFAULT_TERMS, updatedAt: null, requireAcceptance: true };
+    // Earlier versions had a one-line GDPR clause: swap in the full statement.
+    if (t.text?.includes(OLD_GDPR_LINE)) return { ...t, text: t.text.replace(OLD_GDPR_LINE, GDPR_CLAUSE) };
+    return t;
   },
   saveTerms: (t) => db.set('terms', { ...t, updatedAt: new Date().toISOString() }),
 
@@ -80,11 +87,22 @@ export const settings = {
   async surveyEmail() { return { ...DEFAULT_SURVEY_EMAIL, ...(await db.get('surveyEmailTemplate')) }; },
   saveSurveyEmail: (e) => db.set('surveyEmailTemplate', e),
 
-  async backup() { return { ...DEFAULT_BACKUP, ...(await db.get('backup')) }; },
+  async backup() {
+    const b = { ...DEFAULT_BACKUP, ...(await db.get('backup')) };
+    return { ...b, places: backupPlaces(b) };
+  },
   async saveBackup(patch) {
     const cur = await this.backup();
     const next = { ...cur, ...patch };
     await db.set('backup', next);
+    return next;
+  },
+
+  /** Where signed report and survey PDFs are copied (this device only). */
+  async reportCloud() { return { ...DEFAULT_REPORT_CLOUD, ...(await db.get('reportCloud')) }; },
+  async saveReportCloud(patch) {
+    const next = { ...(await this.reportCloud()), ...patch };
+    await db.set('reportCloud', next);
     return next;
   },
 

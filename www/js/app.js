@@ -6,7 +6,7 @@ import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
 import { formatDateTime } from './report.js';
 import { lineTotal, materialTotals, applyStockForJob } from './materials.js';
-import { maybeAutoBackup } from './services.js';
+import { maybeAutoBackup, autoCopyReport } from './services.js';
 import { hideSplash, onRestoredPhoto } from './native.js';
 import {
   h, $, $$, render, go, setRouter, runCleanups, onLeave, hideOverlays, bar, toast, ask, sheet,
@@ -16,7 +16,7 @@ import { getClient, allClients, termsFor } from './clients.js';
 import { sectionsFor, formHtml, wireForm, missingRequired, filledSections, displayValue, tableRows } from './forms.js';
 import { photoCards, blobUrls, PHOTO_INPUTS, pendingCapture, forgetCapture, addPhotoTo } from './photos-ui.js';
 import { clientLogoUrls, logoThumb } from './clients-ui.js';
-import { emailFlow, shareReport, savePdfAs } from './report-actions.js';
+import { emailFlow, shareReport, savePdfAs, cloudButton, wireCloudButton } from './report-actions.js';
 import { viewSurvey, viewSurveySign, viewSurveyDone, startNewSurvey, surveyState } from './views-survey.js';
 import { recommendationLines } from './inspection.js';
 import { viewWelcome, viewSetup } from './setup.js';
@@ -440,7 +440,7 @@ async function viewSign(id, who) {
   if (job.status === 'signed') { go(`/job/${id}`, { replace: true }); return; }
   if (who === 'engineer' && !job.pendingCustomer) { go(`/sign/${id}/customer`, { replace: true }); return; }
   const [company, companyTerms, client] = await Promise.all([settings.company(), settings.terms(), getClient(job.clientId)]);
-  const terms = { ...companyTerms, text: termsFor(client, companyTerms.text) };
+  const terms = { ...companyTerms, text: termsFor(client, companyTerms.text, await settings.company()) };
   const customer = who === 'customer';
 
   let body;
@@ -528,6 +528,7 @@ async function viewSign(id, who) {
       await db.putJob(job);
       syncSoon();
       maybeAutoBackup();
+      autoCopyReport(job, 'job').catch(() => {});
       go(`/done/${job.id}`, { replace: true });
     } catch (e) {
       toast(friendlyError(e));
@@ -604,6 +605,7 @@ async function viewSignedJob(job) {
       <div class="stack" style="margin-top:0">
         <button class="btn block" id="share">Share PDF</button>
         <button class="btn block" id="save">Save PDF to…</button>
+        ${await cloudButton(job, 'job')}
       </div>
       <p style="text-align:center;margin-top:18px"><button class="link" id="del" style="color:var(--red)">Delete this job (admin)</button></p>
     </main>
@@ -611,6 +613,7 @@ async function viewSignedJob(job) {
   $('#email').onclick = () => emailFlow(job);
   $('#share').onclick = () => shareReport(job);
   $('#save').onclick = () => savePdfAs(job);
+  wireCloudButton(job, 'job');
   $('#del').onclick = async () => {
     if (!(await requireAdmin('Enter the admin PIN to delete a signed job.'))) return;
     if (!(await ask({ title: 'Delete this signed job?', text: 'The report, photos and signatures are removed from this device. Stock used is not put back.', ok: 'Delete job', danger: true }))) return;

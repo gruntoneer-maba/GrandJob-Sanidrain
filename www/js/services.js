@@ -8,6 +8,7 @@ import { getClient, termsFor } from './clients.js';
 import { collectSnapshot, encodeBackup, decodeBackup, applyRestore, backupFileName, backupDue } from './backup.js';
 import * as native from './native.js';
 import { CONFIG } from './config.js';
+import { placeLabel, wantsCopy, queueAdd, REPORT_FOLDER } from './cloud-places.js';
 
 const bytesOf = async (id) => {
   const rec = await db.getBlob(id);
@@ -32,7 +33,7 @@ async function logosFor(client, company) {
 export async function makeReport(job) {
   const company = job.snapshot?.company || (await settings.company());
   const client = await clientFor(job, job.snapshot);
-  const terms = job.snapshot ? job.snapshot.terms : termsFor(client, (await settings.terms()).text);
+  const terms = job.snapshot ? job.snapshot.terms : termsFor(client, (await settings.terms()).text, await settings.company());
   const photos = [];
   for (const p of job.photos || []) {
     if (p.kind === 'survey') continue;
@@ -186,8 +187,8 @@ export const readLocalBackup = (name) => native.readLocalBackupFile(name);
 export const deleteLocalBackup = (name) => native.deleteLocalBackupFile(name);
 
 /**
- * Make a backup now: keep a copy on the phone (rotating), and overwrite the
- * linked Google Drive file if one is set. Returns what happened.
+ * Make a backup now: keep a copy on the phone (rotating), and update the same
+ * backup file in every cloud place that is set up. Returns what happened.
  */
 export async function runBackup() {
   const b = await settings.backup();
@@ -195,7 +196,7 @@ export async function runBackup() {
   const company = await settings.company();
   const bytes = await createBackupBytes();
   const name = backupFileName(company.name);
-  const result = { name, size: bytes.length, local: false, drive: false, driveError: null };
+  const result = { name, size: bytes.length, local: false, cloud: [], cloudErrors: [] };
 
   if (native.isApp()) {
     await native.saveLocalBackup(name, bytes);
@@ -204,29 +205,162 @@ export async function runBackup() {
     for (const old of all.slice(Math.max(1, Number(b.keepLocal) || 5))) await deleteLocalBackup(old.name);
   }
 
-  const patch = { lastBackupAt: new Date().toISOString(), lastError: null };
-  if (b.driveUri) {
+  const now = new Date().toISOString();
+  const places = [];
+  for (const p of b.places) {
     try {
-      await native.writeToSavedLocation(b.driveUri, bytes);
-      result.drive = true;
-      patch.lastDriveAt = patch.lastBackupAt;
+      await native.writeToSavedLocation(p.uri, bytes);
+      result.cloud.push(placeLabel(p));
+      places.push({ ...p, lastAt: now, error: null });
     } catch (e) {
-      result.driveError = e.message || String(e);
-      patch.lastError = `Google Drive: ${result.driveError}`;
+      const msg = e.message || String(e);
+      result.cloudErrors.push(`${placeLabel(p)}: ${msg}`);
+      places.push({ ...p, error: msg });
     }
   }
-  if (!native.isApp() && !b.driveUri) {
+  if (!native.isApp() && !b.places.length) {
     // Browser (testing): download the file instead.
     native.downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }), name);
   }
-  await settings.saveBackup(patch);
+  await settings.saveBackup({ places, driveUri: '', driveName: '', lastBackupAt: now, lastError: result.cloudErrors.join(' · ') || null });
   return { ...result, bytes };
+}
+
+/** A short "Backed up…" message for a backup result. */
+export function backupMessage(r) {
+  const where = [r.local ? 'this device' : '', ...r.cloud].filter(Boolean);
+  return `Backed up (${formatBytes(r.size)})${where.length ? ` to ${where.join(', ')}` : ''}${r.cloudErrors.length ? `. Failed: ${r.cloudErrors.join('; ')}` : ''}`;
+}
+
+const formatBytes = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+// ---------------------------------------------------------------- report PDFs to the cloud
+
+const DRIVE = 'https://www.googleapis.com/drive/v3';
+const DRIVE_UP = 'https://www.googleapis.com/upload/drive/v3';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+
+/** Google sign-in for report copies (kept apart from the stock sync account). */
+export async function googleReportToken({ force = false } = {}) {
+  const a = await db.get('reportCloudAuth');
+  if (!force && a?.accessToken && Date.now() < (a.expiresAt || 0)) return a.accessToken;
+  const plugin = window.Capacitor?.Plugins?.GrandJobNative;
+  if (!plugin) throw new Error('Google Drive sign-in works in the Android app. On Windows, choose your Google Drive folder instead.');
+  const r = await plugin.googleAuthorize({ scopes: [DRIVE_SCOPE] });
+  const auth = { accessToken: r.accessToken, expiresAt: Date.now() + 50 * 60 * 1000, account: r.email || a?.account || '' };
+  await db.set('reportCloudAuth', auth);
+  return auth.accessToken;
+}
+
+async function driveFetch(url, opts = {}) {
+  let res = await fetch(url, { ...opts, headers: { ...opts.headers, Authorization: `Bearer ${await googleReportToken()}` } });
+  if (res.status === 401) res = await fetch(url, { ...opts, headers: { ...opts.headers, Authorization: `Bearer ${await googleReportToken({ force: true })}` } });
+  if (!res.ok) {
+    let msg = `Google Drive said ${res.status}`;
+    try { msg = (await res.json()).error?.message || msg; } catch { /* not JSON */ }
+    throw new Error(msg);
+  }
+  return res;
+}
+
+const q = (s) => encodeURIComponent(s);
+const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+/** The "Sanidrain reports" folder in My Drive (made the first time). */
+export async function ensureDriveFolder() {
+  const found = await (await driveFetch(`${DRIVE}/files?q=${q(`name = '${esc(REPORT_FOLDER)}' and mimeType = 'application/vnd.google-apps.folder' and 'root' in parents and trashed = false`)}&fields=files(id,name)`)).json();
+  if (found.files?.length) return found.files[0].id;
+  const made = await (await driveFetch(`${DRIVE}/files?fields=id`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: REPORT_FOLDER, mimeType: 'application/vnd.google-apps.folder' }),
+  })).json();
+  return made.id;
+}
+
+export async function uploadToDrive(folderId, fileName, bytes) {
+  const found = await (await driveFetch(`${DRIVE}/files?q=${q(`name = '${esc(fileName)}' and '${esc(folderId)}' in parents and trashed = false`)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`)).json();
+  const id = found.files?.[0]?.id;
+  if (id) {
+    await driveFetch(`${DRIVE_UP}/files/${id}?uploadType=media&supportsAllDrives=true`, { method: 'PATCH', headers: { 'Content-Type': 'application/pdf' }, body: new Blob([bytes], { type: 'application/pdf' }) });
+    return;
+  }
+  const boundary = `gj${Date.now()}`;
+  const body = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: fileName, parents: [folderId], mimeType: 'application/pdf' })}\r\n--${boundary}\r\nContent-Type: application/pdf\r\n\r\n`,
+    bytes, `\r\n--${boundary}--`,
+  ]);
+  await driveFetch(`${DRIVE_UP}/files?uploadType=multipart&supportsAllDrives=true&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+}
+
+/** Copy one report or survey PDF to the cloud place that is set up. */
+export async function copyReportToCloud(job, kind = 'job') {
+  const cfg = await settings.reportCloud();
+  if (cfg.mode === 'off') throw new Error('Choose where to save reports in Settings → Cloud storage first.');
+  const { bytes, fileName } = await makePdf(job, kind);
+  if (cfg.mode === 'google') {
+    let folderId = cfg.folderId;
+    if (!folderId) { folderId = await ensureDriveFolder(); await settings.saveReportCloud({ folderId }); }
+    await uploadToDrive(folderId, fileName, bytes);
+  } else {
+    await native.writeIntoFolder(cfg.uri, fileName, bytes, 'application/pdf');
+  }
+  const at = new Date().toISOString();
+  await settings.saveReportCloud({ lastAt: at, lastError: null });
+  const fresh = (await db.getRec('jobs', job.id)) || job;
+  if (kind === 'survey' && fresh.survey) fresh.survey.cloudCopyAt = at; else fresh.cloudCopyAt = at;
+  await db.putRec('jobs', fresh);
+  return { fileName, where: cfg.provider || 'the cloud' };
+}
+
+/** After signing: copy the PDF if that's switched on; if it fails, keep it for later. */
+export async function autoCopyReport(job, kind = 'job') {
+  const cfg = await settings.reportCloud();
+  if (!wantsCopy(cfg, kind)) return null;
+  try {
+    return await copyReportToCloud(job, kind);
+  } catch (e) {
+    await db.set('reportCloudQueue', queueAdd(await db.get('reportCloudQueue'), { jobId: job.id, kind }));
+    await settings.saveReportCloud({ lastError: e.message || String(e) });
+    return null;
+  }
+}
+
+export async function cloudQueue() { return (await db.get('reportCloudQueue')) || []; }
+
+let retrying = false;
+/** Try the uploads that are waiting (on start-up and when the app comes back). */
+export async function retryCloudQueue() {
+  if (retrying) return 0;
+  const queue = await cloudQueue();
+  const cfg = await settings.reportCloud();
+  if (!queue.length || cfg.mode === 'off') return 0;
+  retrying = true;
+  let done = 0;
+  try {
+    const left = [];
+    for (const item of queue) {
+      const job = await db.getRec('jobs', item.jobId);
+      if (!job) continue;
+      try {
+        await copyReportToCloud(job, item.kind);
+        done += 1;
+      } catch (e) {
+        left.push({ ...item, tries: (item.tries || 0) + 1 });
+        await settings.saveReportCloud({ lastError: e.message || String(e) });
+      }
+    }
+    await db.set('reportCloudQueue', left);
+  } finally {
+    retrying = false;
+  }
+  return done;
 }
 
 let autoRunning = false;
 /** Called on start-up and when the app comes back to the front. */
 export async function maybeAutoBackup() {
   if (autoRunning || !native.isApp()) return null;
+  retryCloudQueue().catch(() => {});
   const b = await settings.backup();
   if (!backupDue(b)) return null;
   autoRunning = true;

@@ -1,6 +1,7 @@
 // Share, save and email a job report or a site survey (kind 'job' | 'survey').
 import { settings } from './settings.js';
-import { makePdf, emailDefaults, sendReport, isEmail } from './services.js';
+import { makePdf, emailDefaults, sendReport, isEmail, copyReportToCloud } from './services.js';
+import { formatDateTime } from './report-kit.js';
 import { shareFile, saveCopyAs, canSendSmtp } from './native.js';
 import { h, go, toast, sheet, friendlyError } from './ui.js';
 
@@ -21,6 +22,34 @@ export async function savePdfAs(job, kind = 'job') {
     const r = await saveCopyAs(bytes, fileName, 'application/pdf');
     toast(`Saved ${r.name || fileName}`);
   } catch (e) { if (!/cancel|no location/i.test(e?.message || '')) toast(friendlyError(e)); }
+}
+
+/** "Save to Google Drive" button and status, when cloud copies are set up. */
+export async function cloudButton(job, kind = 'job') {
+  const cfg = await settings.reportCloud();
+  if (cfg.mode === 'off') return '';
+  const at = kind === 'survey' ? job.survey?.cloudCopyAt : job.cloudCopyAt;
+  const where = cfg.provider || 'cloud folder';
+  return `<button class="btn block" id="cloud">${at ? `Save to ${h(where)} again` : `Save to ${h(where)}`}</button>
+    <p class="hint" id="cloudInfo" style="text-align:center;margin:0">${at ? `Saved to ${h(where)} ${h(formatDateTime(at))}` : `Not saved to ${h(where)} yet`}</p>`;
+}
+
+export function wireCloudButton(job, kind = 'job') {
+  const btn = document.getElementById('cloud');
+  if (!btn) return;
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.innerHTML = '<span class="spinner"></span> Saving…';
+    try {
+      const r = await copyReportToCloud(job, kind);
+      toast(`Saved ${r.fileName} to ${r.where}`);
+      const info = document.getElementById('cloudInfo');
+      if (info) info.textContent = `Saved to ${r.where} just now`;
+    } catch (e) { toast(friendlyError(e), 6000); }
+    btn.disabled = false;
+    btn.textContent = old;
+  };
 }
 
 const splitEmails = (s) => String(s || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);

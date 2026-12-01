@@ -140,10 +140,18 @@ export async function deleteClient(id) {
 export const clientLogoId = (id) => `client-logo-${id}`;
 
 /** Which terms go on this client's reports. */
-export function termsFor(client, companyTerms) {
-  if (!client || client.termsMode === 'company') return companyTerms || '';
-  if (client.termsMode === 'none') return '';
-  return client.terms || '';
+/**
+ * The terms printed on a report. {company} and {email} are filled with the
+ * company the report is issued by (the client, or Sanidrain for its own customers).
+ */
+export function termsFor(client, companyTerms, company = null) {
+  let text;
+  if (!client || client.termsMode === 'company') text = companyTerms || '';
+  else if (client.termsMode === 'none') text = '';
+  else text = client.terms || '';
+  const issuer = !client || client.self ? company : client;
+  const name = issuer?.name || company?.name || 'the company named on this report';
+  return text.replace(/\{company\}/g, name).replace(/\{email\}/g, issuer?.email || name);
 }
 
 /**
