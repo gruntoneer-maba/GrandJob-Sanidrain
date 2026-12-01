@@ -280,6 +280,112 @@ For HQ and engineers to see the same figures, the devices need to share stock. S
 `,
   },
   {
+    id: 'customers',
+    group: 'use',
+    title: 'Customers and sites',
+    summary: 'Saved customers fill in new surveys and jobs; one customer can have several sites.',
+    body: `
+Customers are saved **automatically** when a survey or job is signed: their name, phone, email and the site address. Next time, tap **Saved customers** on a new survey or job, find them, and pick the site. Everything is filled in.
+
+- **Settings → Customers and sites** lists everyone. Search by name, phone, email or address.
+- A customer can have **several sites**, for a landlord, a property manager or a chain of shops. Each site can have its own contact and a note for engineers, such as "key with neighbour".
+- **Usually through** says which client company the work normally comes through, such as Owl or Rentokil. New surveys for them start with that client.
+- A customer's page shows their jobs, surveys and repeat visits. **Start a site survey for them** starts one already filled in.
+
+A job is matched to a saved customer by email, then phone, then name and site. Saved details are never overwritten by a job, only filled in where missing.
+
+With stock sync on, the customer list is shared with every device. **Delete this customer** removes them on every device, but their jobs and reports are kept.
+`,
+  },
+  {
+    id: 'visits',
+    group: 'use',
+    title: 'Repeat visits and reminders',
+    summary: 'Contracts with regular visits, such as a bait station check every 6 weeks, with reminders.',
+    body: `
+For contracts with regular visits, such as **pest control every 6 weeks** or **drain jetting every 3 months**.
+
+## Setting one up
+
+**Settings → Repeat visits → Set up repeat visits**, or **Set up repeat visits** on a customer's page:
+
+1. Choose the customer and the site.
+2. Say what's done each visit, such as **Bait station check**, and how often: every 6 weeks.
+3. Pick the date of the next visit and the engineer (or **Anyone**).
+4. Choose whether each visit starts with **the job report** (a follow-up visit) or **a site survey**.
+
+## What's due
+
+- The home screen shows **N repeat visits are due this week**.
+- **Repeat visits** lists **Due now** (including overdue), **This week** and **Later**. Tap **Start visit**.
+- On phones, a **notification** appears at 8 am on the day each visit is due. Allow notifications when asked. On Windows, a reminder appears when the app is opened on a day something is due.
+
+## Doing a visit
+
+**Start visit** opens a job already filled in with the customer and site. It also brings over the **bait stations, RatStops and products** from the last visit, with each station's status cleared, ready to check. When the job is signed, the next visit date moves on, counted from the day of the visit.
+
+Pause or end a contract by changing its **Status**.
+`,
+  },
+  {
+    id: 'tools',
+    group: 'use',
+    title: 'Tools',
+    summary: 'The tool register: who has each jetter, camera and locator; checks, faults and history.',
+    body: `
+The tool register keeps track of the **kit**: jetters, CCTV cameras, locators, rods, pumps, gas detectors and so on. It records who has each item, its condition, and when it was last used.
+
+## Engineers: My tools
+
+**Settings → My tools** lists the tools booked out to you.
+
+- **Check my tools:** tick each tool you have with you, then confirm. Anything not ticked is reported **missing** to HQ.
+- Tap a tool to say it **needs repair**, that it's **missing**, that it's **fine now**, or that you **handed it back** to HQ.
+- On a job, tick the **Tools used**. This isn't printed on the customer's report. It shows HQ when each tool was last used, and on which job.
+
+## HQ: Tool register
+
+**Settings → Tool register** (admin PIN) lists every tool by who has it: HQ first, then each engineer.
+
+- **Add a tool:** give its name, type, serial number, asset tag and service date.
+- Open a tool to book it out to an engineer, change its status, or set its next service or calibration date.
+- Each tool has a full **history**: who had it, every move, checks, faults and jobs.
+- Tools that need repair, are missing, or are due a service within 2 weeks are flagged at the top.
+
+With stock sync on, the register is the same on every device, and every change is signed. See [[sync|Stock sync]].
+`,
+  },
+  {
+    id: 'invoices',
+    group: 'admin',
+    title: 'Invoices and quotes',
+    summary: 'Invoices from signed jobs and quotes from surveys, numbered, with VAT and bank details.',
+    body: `
+Invoices and quotes are made by an admin (admin PIN) and always come from Sanidrain.
+
+## Making one
+
+- **Invoice:** open a signed job, then **Invoices and quotes → Make an invoice**. The **chargeable materials** become the invoice lines, at the company VAT rate.
+- **Quote:** open a finished survey, then **Make a quote**. The survey's **estimate** becomes the quote. A quote can also be made from a job.
+- **Who is billed:** the customer, on Sanidrain's own jobs. For work done for a client company such as Owl, the **client company** is billed, using the details in Client companies.
+
+Change anything before sending: lines, prices, VAT rate (13.5% and 23% can be on one invoice), the bill-to details, dates and notes. Totals update as you type.
+
+## Sending
+
+**Email the invoice** sends it as a PDF in Sanidrain's style, and marks it **Sent**. You can also **Share PDF**, **Save PDF to…**, or save it to the cloud folder. **Mark as paid** when the money arrives. **Settings → Invoices and quotes** shows how much is unpaid and what's overdue.
+
+## Settings
+
+The **Settings** button on the invoices screen sets:
+
+- How numbers start: **SD-INV-2026-0001** and **SD-Q-2026-0001**. Numbers run on per device. If more than one device makes invoices, give each its own start, such as SD-INV-A-, so numbers never repeat.
+- Payment terms, how long quotes are valid, and the **bank details** printed on invoices (account name, bank, IBAN, BIC).
+
+> Don't delete an invoice that has been sent. Mark it **Cancelled** instead, so the numbering has no gaps for your accountant.
+`,
+  },
+  {
     id: 'email',
     group: 'admin',
     title: 'Sending reports by email',
@@ -358,7 +464,7 @@ To count stock per van, see [[vans|Warehouse and vans]]. To keep the same stock 
     title: 'Sharing stock between devices',
     summary: 'How stock sync works, setting it up for HQ and engineers, and fixing problems.',
     body: `
-Stock sync keeps the stock list, stock figures and van requests the same on every phone, tablet and PC in the company. It works through **one shared folder** in Microsoft 365 (OneDrive or SharePoint), Google Drive or Dropbox. Each company picks one.
+Stock sync keeps the stock list, stock figures and van requests the same on every phone, tablet and PC in the company. It works through **one shared folder** in Google Drive (on phones) or any synced cloud folder (on Windows PCs). Microsoft 365 and Dropbox sign-in will appear here once they are set up for this edition.
 
 ## How it works
 
@@ -382,9 +488,9 @@ When GrandJob Sanidrain opens, a few seconds after any stock change, every 5 min
 
 **HQ, once:**
 
-1. Create one folder, for example **GrandJob Stock**, in OneDrive or SharePoint, Google Drive or Dropbox.
+1. Create one folder, for example **GrandJob Stock**, in Google Drive (a shared drive is best, see below).
 2. Share it with **edit** access with every engineer's account.
-3. In GrandJob Sanidrain, go to **Materials and stock → Stock locations and sync**, choose how stock is kept, choose the provider, **sign in** and paste the folder's link (Dropbox: the folder's path, such as /GrandJob Stock). Tap **Connect folder**.
+3. In GrandJob Sanidrain, go to **Materials and stock → Stock locations and sync**, choose how stock is kept, choose **Google Drive**, **sign in** and paste the folder's link. Tap **Connect folder**.
 4. Make a backup to give to the engineers.
 
 **Each engineer's device:**
@@ -395,7 +501,7 @@ When GrandJob Sanidrain opens, a few seconds after any stock change, every 5 min
 
 **Windows PCs:** choose **A synced folder on this PC** and pick the same folder inside OneDrive, Google Drive or Dropbox for desktop. No sign-in is needed.
 
-> Google Drive is in **beta**: until Google approves GrandJob Sanidrain, only the first 100 people to sign in with Google can use it, and Google shows an "unverified app" warning first. Microsoft 365 and Dropbox have no such limit.
+> Google Drive is in **beta**: until Google approves GrandJob Sanidrain, only the first 100 people to sign in with Google can use it, and Google shows an "unverified app" warning first.
 
 ## New, replaced and lost devices
 
@@ -404,6 +510,24 @@ When GrandJob Sanidrain opens, a few seconds after any stock change, every 5 min
 - **Stopping a device:** **Stop syncing on this device**. Its earlier changes still count on the other devices.
 
 > Don't delete files from the shared folder. It doesn't undo anything: other devices keep a copy of every change and put it back.
+
+## Signed records: changes made by hand are caught
+
+Every stock record is **signed** by the device that made it, with a key that never leaves that device. Each device remembers every other device's key the first time it sees it, and checks every record against it. So:
+
+- A record **edited by hand** in the shared folder is spotted. The original record is kept, and a warning appears.
+- **Made-up records**, or records sent in another device's name, fail the check and are ignored.
+- A whole file **replaced with a new key** is flagged. The old records still count.
+- Records **deleted** from a device's file are listed as missing. The other devices still have them.
+
+The warnings appear under **Security** in **Stock locations and sync**. That card also lists every device in the folder, with a short key code such as **4F2A-91C0**. You can check a code against the one shown on that device's own screen.
+
+- **Accept new key:** only when you know a device was reset or replaced. Its records signed with the new key are then accepted.
+- **Block:** that device's new records are ignored from now on. Its earlier records are kept.
+
+Tools, customers and repeat visits are shared and signed in the same way.
+
+**To lock it down further:** use a Google **shared drive** and give engineers the **Contributor** role. They can add and edit files but not delete them. Keep version history on, and keep HQ's own backups.
 
 ## When the numbers look wrong
 
@@ -450,6 +574,16 @@ Tap **Restore from a backup file** here, or **Restore from a backup** on the wel
 - **Company setup only:** company details, logo, terms, email settings, engineers, PIN and the stock list. Use this to set up another engineer's device.
 
 > Restoring everything replaces what's on the device. Back it up first if it holds anything you need.
+
+## Archiving old jobs
+
+Photos take up nearly all the space, and every backup carries them. **Space on this device → Archive old jobs** removes the photos of old signed jobs, but only once their PDFs are safe in the cloud (see [[cloud|Cloud storage]]).
+
+1. Choose how old: 3, 6, 12 or 24 months since signing.
+2. If some PDFs aren't in the cloud yet, tap **Save … missing PDFs** first.
+3. Tap **Archive**. Job details, signatures, invoices and the cloud PDFs stay. Only the photos on this device go.
+
+An archived job shows a note at the top. PDFs made on the device after archiving have no photos, so send the cloud copy instead.
 `,
   },
   {
@@ -499,6 +633,7 @@ Sanidrain Environmental A to Z Ltd is the **controller** of its own customers' p
 ## What the app keeps
 
 - Customer names, addresses, phone numbers and emails, signatures, and photos and drawings of the property.
+- The customer list (name, contact details and sites), shared with every device through stock sync when that's switched on.
 - Engineer names and signatures, job details, materials and expenses.
 - No tracking, no advertising and no analytics. Nothing is sent to the app's maker.
 
@@ -507,7 +642,7 @@ Sanidrain Environmental A to Z Ltd is the **controller** of its own customers' p
 - **On the device:** in the app's private storage. Android's own device backup is switched off for the app, so data isn't copied to Google that way.
 - **Backups:** encrypted with your backup password (AES-256) before they leave the device, wherever they go.
 - **Report and survey PDFs:** **not** encrypted. They go only where you send them: by email, **Share**, **Save PDF to…**, or a folder in **Cloud storage**.
-- **Stock sync files** hold stock numbers and engineer names, not customer details.
+- **Stock sync files** hold stock, tools, repeat visits and the **customer list** (names, contact details and sites), not photos or reports. Keep the shared folder to staff only.
 - **Sign-ins** (Google, Microsoft, Dropbox) are kept on the device and used only to reach the account you chose.
 
 ## Cloud and email providers
@@ -518,7 +653,7 @@ Google, Microsoft, Dropbox, Box and similar services store data for Sanidrain, s
 
 - **To see it or get a copy:** find the job, then **Share PDF** or **Email the report**.
 - **To correct it:** fix the details and send a new report. Keep a note of what changed.
-- **To delete it (when Sanidrain doesn't have to keep it):** delete the job on each device (admin), and delete the PDFs from the cloud folder and emails. Older backups age out as new ones replace them. Encrypted backups kept elsewhere should be deleted by hand if needed.
+- **To delete it (when Sanidrain doesn't have to keep it):** delete the customer in **Customers and sites** (this removes them on every device), delete the job on each device (admin), and delete the PDFs from the cloud folder and emails. Older backups age out as new ones replace them. Encrypted backups kept elsewhere should be deleted by hand if needed.
 - Answer within one month. Complaints go to the Data Protection Commission, www.dataprotection.ie.
 
 ## Keeping it safe

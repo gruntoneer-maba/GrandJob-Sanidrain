@@ -36,12 +36,105 @@ export function cleanEvents(events) {
       ok = str(d.id) && (d.name === undefined || str(d.name, 500));
     } else if (ok && e.type === 'request') {
       ok = str(d.id) && (d.items === undefined || Array.isArray(d.items));
+    } else if (ok && (e.type === 'tool' || e.type === 'customer' || e.type === 'contract')) {
+      ok = str(d.id) && (d.name === undefined || d.name === '' || str(d.name, 500)) && JSON.stringify(d).length < 100000;
     } else ok = false;
     if (ok) good.push(e); else dropped++;
   }
   return { events: good, dropped };
 }
 
+// ---------------------------------------------------------------------------
+// Signed records. Each device has its own signing key (made on the device; the
+// private half never leaves it). Every stock record it makes is signed, and its
+// public key is in its sync file. Other devices remember the first key they see
+// for each device and check every record against it, so a record that was
+// edited by hand, made up, or put in someone else's name is spotted and ignored.
+// ---------------------------------------------------------------------------
+
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' };
+const SIGN = { name: 'ECDSA', hash: 'SHA-256' };
+
+/** The same JSON for the same record, whatever order its keys are in. */
+export function canonical(v) {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.keys(v).filter((k) => k !== 'sig' && v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
+const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const enc = (s) => new TextEncoder().encode(s);
+
+export async function makeDeviceKey() {
+  const k = await crypto.subtle.generateKey(ECDSA, false, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', k.publicKey);
+  return { privateKey: k.privateKey, publicJwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } };
+}
+
+export async function signEvent(e, privateKey) {
+  return { ...e, sig: b64(await crypto.subtle.sign(SIGN, privateKey, enc(canonical(e)))) };
+}
+
+const keyCache = new Map();
+async function importPublic(jwk) {
+  const id = `${jwk.x}.${jwk.y}`;
+  if (!keyCache.has(id)) keyCache.set(id, crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y }, ECDSA, false, ['verify']));
+  return keyCache.get(id);
+}
+
+export async function verifyEvent(e, jwk) {
+  if (typeof e.sig !== 'string' || e.sig.length > 200) return false;
+  try { return await crypto.subtle.verify(SIGN, await importPublic(jwk), unb64(e.sig), enc(canonical(e))); } catch { return false; }
+}
+
+const goodJwk = (k) => obj(k) && k.kty === 'EC' && k.crv === 'P-256' && str(k.x, 100) && str(k.y, 100);
+export const sameKey = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y;
+/** Short code people can compare on two screens, e.g. "4F2A-91C0". */
+export async function keyFingerprint(jwk) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc(`${jwk.x}.${jwk.y}`)));
+  const hex = [...h.slice(0, 4)].map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return `${hex.slice(0, 4)}-${hex.slice(4)}`;
+}
+
+/**
+ * Sort another device's records into trusted / refused, against the keys this
+ * device has pinned. Records from a device whose key we don't know yet (made by
+ * an older version, before signing) are accepted as "unsigned".
+ */
+export async function checkRecords(events, trust, known = new Map()) {
+  const good = [];
+  let refused = 0;
+  let changed = 0;
+  let unsigned = 0;
+  for (const e of events) {
+    const t = trust[e.deviceId];
+    if (t?.blocked) { refused++; continue; }
+    if (known.has(e.id)) {
+      // Already have it: just check it wasn't rewritten since.
+      const had = known.get(e.id);
+      if (had && (e.sig !== had || (t?.jwk && !(await verifyEvent(e, t.jwk))))) changed++;
+      continue;
+    }
+    if (t?.jwk) {
+      if (e.sig && (await verifyEvent(e, t.jwk))) good.push(e); else refused++;
+    } else if (!e.sig) { good.push(e); unsigned++; } else refused++;
+  }
+  return { good, refused, changed, unsigned };
+}
+
+/**
+ * One sync round.
+ * store: {deviceId, deviceName, eventsToPublish(present), importEvents(events) → count,
+ *         seen: {get, set}, after?(),
+ *         key?: {privateKey, publicJwk}        this device's signing key
+ *         trust?: {get(), set()}               pinned keys: deviceId → {jwk, name, firstSeen, blocked}
+ *         knownSigs?(): Map id → sig           records this device already has
+ *         idsFrom?(deviceId): [id]              that device's records this device has
+ *         saveSigs?(events)                    remember signatures added to own records}
+ */
 export async function syncOnce(adapter, store) {
   const own = `${store.deviceId}${FILE_SUFFIX}`;
   const files = (await adapter.list()).filter((f) => f.name.endsWith(FILE_SUFFIX));
@@ -49,8 +142,12 @@ export async function syncOnce(adapter, store) {
 
   // 1. Read every other device's file that changed since last time.
   const seen = { ...(await store.seen.get()) };
+  const trust = { ...((await store.trust?.get()) || {}) };
+  if (store.key) trust[store.deviceId] = { ...trust[store.deviceId], jwk: store.key.publicJwk, name: store.deviceName || trust[store.deviceId]?.name || '', self: true };
+  const known = (await store.knownSigs?.()) || new Map();
   let imported = 0;
   const problems = [];
+  const alerts = [];
   for (const f of others) {
     if (seen[f.name] && seen[f.name] === f.modified) continue;
     try {
@@ -59,28 +156,69 @@ export async function syncOnce(adapter, store) {
       const doc = JSON.parse(text);
       if (!obj(doc) || doc.app !== APP || !Array.isArray(doc.events)) throw new Error('not a GrandJob Sanidrain sync file');
       if (doc.format > FORMAT) throw new Error('made by a newer GrandJob Sanidrain, update this device');
+      const fileDevice = str(doc.deviceId) ? doc.deviceId : f.name.slice(0, -FILE_SUFFIX.length);
+      const who = (id) => trust[id]?.name || (id === fileDevice && str(doc.deviceName, 120) ? doc.deviceName : 'a device');
+      // Keys offered by this file: its own, and those of devices it passes records on for.
+      const offered = { ...(obj(doc.keys) ? doc.keys : {}) };
+      if (goodJwk(doc.deviceKey)) offered[fileDevice] = doc.deviceKey;
+      for (const [id, jwk] of Object.entries(offered)) {
+        if (!str(id) || !goodJwk(jwk)) continue;
+        if (!trust[id]?.jwk) {
+          trust[id] = { ...trust[id], jwk, name: trust[id]?.name || (id === fileDevice ? String(doc.deviceName || '').slice(0, 120) : ''), firstSeen: new Date().toISOString() };
+        } else if (!sameKey(trust[id].jwk, jwk)) {
+          alerts.push(`${who(id)}: a different security key appeared in ${f.name}. Records signed with it are ignored. If that device was reset or replaced, an admin can accept the new key.`);
+          if (id === fileDevice) trust[id] = { ...trust[id], pendingJwk: jwk };
+        }
+      }
+      trust[fileDevice] ||= { name: '', firstSeen: new Date().toISOString() };
+      if (str(doc.deviceName, 120)) trust[fileDevice].name = doc.deviceName;
+      trust[fileDevice].lastFile = f.modified;
       const { events, dropped } = cleanEvents(doc.events);
       if (dropped) problems.push(`${f.name}: ${dropped} damaged change${dropped === 1 ? '' : 's'} skipped`);
-      imported += await store.importEvents(events);
+      const check = await checkRecords(events, trust, known);
+      if (check.refused) alerts.push(`${who(fileDevice)}: ${check.refused} stock record${check.refused === 1 ? '' : 's'} failed the security check and ${check.refused === 1 ? 'was' : 'were'} ignored (changed by hand, made up, or from a blocked device).`);
+      if (check.changed) alerts.push(`${who(fileDevice)}: ${check.changed} record${check.changed === 1 ? ' was' : 's were'} changed after being made. The original ${check.changed === 1 ? 'record is' : 'records are'} kept.`);
+      if (store.idsFrom && trust[fileDevice]?.jwk) {
+        const inFile = new Set(events.map((e) => e.id));
+        const missing = (await store.idsFrom(fileDevice)).filter((id) => !inFile.has(id)).length;
+        if (missing) alerts.push(`${who(fileDevice)}: ${missing} of its records ${missing === 1 ? 'is' : 'are'} missing from its file (deleted?). This device still has ${missing === 1 ? 'it' : 'them'}.`);
+      }
+      imported += await store.importEvents(check.good);
+      for (const e of check.good) known.set(e.id, e.sig || '');
       seen[f.name] = f.modified;
     } catch (e) {
       problems.push(`${f.name}: ${e.message || e}`);
     }
   }
   await store.seen.set(seen);
+  if (store.trust) await store.trust.set(trust);
 
   // 2. Publish this device's changes, plus any changes from devices that have
   //    no file in the folder (e.g. history restored from an old phone's backup),
   //    so nothing is ever stranded. Duplicates are harmless: events merge by id.
+  //    Own records are signed; others keep the signature they came with.
   const present = new Set(others.map((f) => f.name.slice(0, -FILE_SUFFIX.length)));
-  const events = (await store.eventsToPublish(present)).sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+  let events = (await store.eventsToPublish(present)).sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+  const keys = {};
+  if (store.key) {
+    const fresh = [];
+    events = await Promise.all(events.map(async (e) => {
+      if (e.deviceId !== store.deviceId || e.sig) return e;
+      const signed = await signEvent(e, store.key.privateKey);
+      fresh.push(signed);
+      return signed;
+    }));
+    if (fresh.length && store.saveSigs) await store.saveSigs(fresh);
+    for (const e of events) if (e.deviceId !== store.deviceId && trust[e.deviceId]?.jwk) keys[e.deviceId] = trust[e.deviceId].jwk;
+  }
   await adapter.write(own, JSON.stringify({
     format: FORMAT, app: APP, deviceId: store.deviceId, deviceName: store.deviceName || '',
+    ...(store.key ? { deviceKey: store.key.publicJwk, keys } : {}),
     updatedAt: new Date().toISOString(), events,
   }));
 
   if (store.after) await store.after(imported);
-  return { published: events.length, imported, devices: others.length + 1, problems };
+  return { published: events.length, imported, devices: others.length + 1, problems, alerts };
 }
 
 // ---------------------------------------------------------------------------

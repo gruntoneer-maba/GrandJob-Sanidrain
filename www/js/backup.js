@@ -13,9 +13,9 @@ const ITERATIONS = 200000;
 
 // Settings that belong to "company setup" (copied to another engineer's phone),
 // including the client companies and their report layouts.
-export const SETUP_KV = ['company', 'clients', 'terms', 'smtp', 'emailTemplate', 'surveyEmailTemplate', 'engineers', 'materialFields', 'pin', 'backup', 'setupDone', 'expenseSettings', 'stockSettings', 'syncSettings'];
+export const SETUP_KV = ['company', 'clients', 'terms', 'smtp', 'emailTemplate', 'surveyEmailTemplate', 'engineers', 'materialFields', 'pin', 'backup', 'setupDone', 'expenseSettings', 'stockSettings', 'syncSettings', 'invoicing'];
 // Never restored onto another phone: which engineer uses *this* phone.
-const DEVICE_KV = ['installId', 'licence', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'reportCloud', 'reportCloudAuth', 'reportCloudQueue', 'syncSeen', 'syncSeeded', 'expenseEngineerId'];
+const DEVICE_KV = ['installId', 'licence', 'syncKey', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'reportCloud', 'reportCloudAuth', 'reportCloudQueue', 'syncSeen', 'syncSeeded', 'expenseEngineerId'];
 
 async function deriveKey(password, salt) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -103,9 +103,10 @@ export function describeBackup(meta) {
 // ---------------------------------------------------------------------------
 
 export async function collectSnapshot(db, { includePhotos = true, appVersion = '' } = {}) {
-  const [jobs, materials, movements, expenses, requests, events, kv, blobRecs] = await Promise.all([
+  const [jobs, materials, movements, expenses, requests, events, kv, blobRecs, tools, customers, contracts, invoices] = await Promise.all([
     db.all('jobs'), db.all('materials'), db.all('movements'), db.all('expenses').catch(() => []),
     db.all('requests').catch(() => []), db.all('events').catch(() => []), db.kvAll(), db.all('blobs'),
+    db.all('tools').catch(() => []), db.all('customers').catch(() => []), db.all('contracts').catch(() => []), db.all('invoices').catch(() => []),
   ]);
   const blobs = [];
   for (const rec of blobRecs) {
@@ -119,7 +120,7 @@ export async function collectSnapshot(db, { includePhotos = true, appVersion = '
     meta: {
       app: APP_ID, format: FORMAT_VERSION, appVersion, createdAt: new Date().toISOString(),
       includesPhotos: includePhotos,
-      stores: { jobs, materials, movements, expenses, requests, events },
+      stores: { jobs, materials, movements, expenses, requests, events, tools, customers, contracts, invoices },
       kv: kvOut,
     },
     blobs,
@@ -139,7 +140,7 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
   };
   const kv = meta.kv || {};
   if (mode === 'all') {
-    await db.clear(['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events']);
+    await db.clear(['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'invoices']);
     const keepDevice = {};
     for (const k of DEVICE_KV) keepDevice[k] = await db.get(k);
     await db.clear(['kv']);
@@ -149,6 +150,7 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
     await db.bulkPut('expenses', meta.stores?.expenses || []);
     await db.bulkPut('requests', meta.stores?.requests || []);
     await db.bulkPut('events', meta.stores?.events || []);
+    for (const st of ['tools', 'customers', 'contracts', 'invoices']) await db.bulkPut(st, meta.stores?.[st] || []);
     await db.bulkPut('blobs', blobs.map(toBlob));
     await db.bulkKv({ ...kv, ...Object.fromEntries(Object.entries(keepDevice).filter(([, v]) => v !== undefined)) });
   } else {
@@ -158,6 +160,8 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
     await db.bulkKv(setup);
     await db.clear(['materials', 'movements']);
     await db.bulkPut('materials', meta.stores?.materials || []);
+    // Shared lists the new device needs straight away (stock sync keeps them up to date).
+    for (const st of ['tools', 'customers', 'contracts']) await db.bulkPut(st, meta.stores?.[st] || []);
     // The company logo and every client company's logo.
     const logos = blobs.filter((b) => b.kind === 'logo' || b.id === kv.company?.logoId);
     if (logos.length) await db.bulkPut('blobs', logos.map(toBlob));

@@ -229,3 +229,98 @@ test('damaged or hostile events from the folder are skipped', () => {
   assert.equal(dropped, 9);
   assert.deepEqual(cleanEvents('not a list'), { events: [], dropped: 0 });
 });
+
+// ---------------------------------------------------------------- signed records
+
+async function signedDevice(id, name) {
+  const { makeDeviceKey } = await import('../www/js/stock-sync.js');
+  const d = device(id);
+  let trust = {};
+  d.store.deviceName = name;
+  d.store.key = await makeDeviceKey();
+  d.store.trust = { get: async () => trust, set: async (v) => { trust = v; } };
+  d.store.knownSigs = async () => new Map([...d.events.values()].map((e) => [e.id, e.sig || '']));
+  d.store.idsFrom = async (dev) => [...d.events.values()].filter((e) => e.deviceId === dev).map((e) => e.id);
+  d.store.saveSigs = async (list) => list.forEach((e) => d.events.set(e.id, e));
+  d.trust = () => trust;
+  return d;
+}
+const move = (id, materialId, delta, location = WAREHOUSE) => ({ id, type: 'move', data: { id, materialId, delta, location } });
+const fileOf = (shared, id) => JSON.parse(shared.files.get(`${id}${FILE_SUFFIX}`).text);
+const putFile = (shared, id, doc) => shared.files.set(`${id}${FILE_SUFFIX}`, { text: JSON.stringify(doc), modified: `x${Math.random()}` });
+
+test('signed stock records: edits, forgeries, swapped keys and deletions are caught', async () => {
+  const { canonical, verifyEvent } = await import('../www/js/stock-sync.js');
+  const shared = folder();
+  const hq = await signedDevice('hq', 'HQ office');
+  const van = await signedDevice('van1', 'John – Van 2');
+  van.add(move('m1', 'jetter-nozzle', -2, vanId('john')));
+  van.add(move('m2', 'bait', -10, vanId('john')));
+  await syncOnce(shared.adapter, van.store);
+  const doc = fileOf(shared, 'van1');
+  assert.ok(doc.deviceKey && doc.events.every((e) => e.sig), 'records are signed and the key is published');
+  assert.ok(await verifyEvent(doc.events[0], doc.deviceKey));
+  assert.equal(canonical({ b: 1, a: { d: 2, c: 3 } }), canonical({ a: { c: 3, d: 2 }, b: 1 }));
+
+  let r = await syncOnce(shared.adapter, hq.store);
+  assert.equal(r.imported, 2);
+  assert.deepEqual(r.alerts, []);
+  assert.equal(hq.trust().van1.name, 'John – Van 2');
+
+  // 1. The engineer edits a record by hand (−10 bait becomes −1) and adds a made-up one.
+  const edited = fileOf(shared, 'van1');
+  edited.events[1].data.delta = -1;
+  edited.events.push({ id: 'fake', type: 'move', deviceId: 'van1', at: '2026-12-01T10:00:00Z', data: { id: 'fake', materialId: 'bait', delta: 50, location: WAREHOUSE }, sig: edited.events[0].sig });
+  putFile(shared, 'van1', edited);
+  r = await syncOnce(shared.adapter, hq.store);
+  assert.equal(r.imported, 0);
+  assert.ok(r.alerts.some((a) => /1 stock record failed the security check/.test(a)), r.alerts);
+  assert.ok(r.alerts.some((a) => /1 record was changed after being made/.test(a)), r.alerts);
+  assert.equal(hq.stock().get('bait').total, -10, 'the original record stands');
+
+  // 2. Someone replaces the whole file with a new key and their own records.
+  const thief = await signedDevice('van1', 'John – Van 2');
+  thief.add(move('steal', 'jetter-nozzle', 20));
+  await syncOnce(shared.adapter, thief.store);
+  r = await syncOnce(shared.adapter, hq.store);
+  assert.ok(r.alerts.some((a) => /different security key/.test(a)), r.alerts);
+  assert.ok(r.alerts.some((a) => /failed the security check/.test(a)));
+  assert.ok(r.alerts.some((a) => /2 of its records are missing/.test(a)), r.alerts);
+  assert.equal(hq.stock().get('jetter-nozzle').total, -2);
+  assert.ok(hq.trust().van1.pendingJwk, 'kept for an admin to accept if the phone was really replaced');
+
+  // 3. A file posing as a new device, carrying records signed in another device's name.
+  const forged = { format: 1, app: 'grandjob-sanidrain', deviceId: 'ghost', deviceName: 'Ghost', events: [{ ...doc.events[0], id: 'g1', data: { ...doc.events[0].data, id: 'g1' } }] };
+  putFile(shared, 'ghost', forged);
+  r = await syncOnce(shared.adapter, hq.store);
+  assert.equal(r.imported, 0);
+  assert.ok(r.alerts.some((a) => /Ghost: 1 stock record failed/.test(a)), r.alerts);
+
+  // 4. Records from an older version (no key yet) are still accepted, as unsigned.
+  putFile(shared, 'old', { format: 1, app: 'grandjob-sanidrain', deviceId: 'old', events: [{ id: 'o1', type: 'move', deviceId: 'old', data: { id: 'o1', materialId: 'bait', delta: 5, location: WAREHOUSE } }] });
+  r = await syncOnce(shared.adapter, hq.store);
+  assert.equal(r.imported, 1);
+
+  // 5. A blocked device's new records are ignored.
+  hq.trust().old.blocked = true;
+  putFile(shared, 'old', { format: 1, app: 'grandjob-sanidrain', deviceId: 'old', events: [{ id: 'o2', type: 'move', deviceId: 'old', data: { id: 'o2', materialId: 'bait', delta: 5, location: WAREHOUSE } }] });
+  r = await syncOnce(shared.adapter, hq.store);
+  assert.equal(r.imported, 0);
+});
+
+test('records passed on for a device with no file keep its signature and key', async () => {
+  const shared = folder();
+  const a = await signedDevice('a', 'Old phone');
+  a.add(move('a1', 'bait', -3));
+  await syncOnce(shared.adapter, a.store);
+  const b = await signedDevice('b', 'Office');
+  await syncOnce(shared.adapter, b.store);
+  shared.files.delete(`a${FILE_SUFFIX}`); // old phone gone
+  await syncOnce(shared.adapter, b.store); // b now passes a's records on
+  const bdoc = fileOf(shared, 'b');
+  assert.ok(bdoc.keys.a && bdoc.events.find((e) => e.id === 'a1').sig);
+  const c = await signedDevice('c', 'New tablet');
+  const r = await syncOnce(shared.adapter, c.store);
+  assert.equal(r.imported, 1);
+  assert.deepEqual(r.alerts, []);
+});

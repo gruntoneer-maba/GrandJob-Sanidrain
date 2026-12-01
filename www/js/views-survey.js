@@ -5,6 +5,8 @@
 // clients, an estimate. Signed by the engineer, emailed to the client, then the
 // job is started from it.
 import { db } from './db.js';
+import { pickCustomer, saveCustomerFromJob } from './views-customers.js';
+import { invoiceButtons, wireInvoiceButtons } from './views-invoices.js';
 import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
 import { formatDateTime } from './report.js';
@@ -46,10 +48,16 @@ export async function newSurvey(client) {
   return job;
 }
 
-export async function startNewSurvey() {
-  const client = await pickClient();
+/** Start a survey. `fill` pre-fills the customer (from the customer list or a repeat visit). */
+export async function startNewSurvey({ fill = null, clientId = '', contractId = '' } = {}) {
+  const preset = clientId ? await getClient(clientId) : null;
+  const client = preset && !preset.archived ? preset : await pickClient();
   if (!client) return;
   const job = await newSurvey(client);
+  if (fill || contractId) {
+    Object.assign(job, fill || {}, contractId ? { contractId } : {});
+    await db.putJob(job);
+  }
   sessionStorage.setItem('gj.tab', 'surveys');
   go(`/survey/${job.id}`);
 }
@@ -106,7 +114,7 @@ export async function viewSurvey(id) {
           ${client.contactLabel ? field('clientContact', client.contactLabel, { optional: true, attrs: 'autocapitalize="words"' }) : ''}
         </div>
         <div class="card">
-          <h2>Customer</h2>
+          <div class="card-head"><h2>Customer</h2><button type="button" class="btn small" id="pickCust">Saved customers</button></div>
           ${field('customerName', 'Customer or contact name', { attrs: 'autocapitalize="words"' })}
           ${field('siteAddress', 'Customer address', { area: true, attrs: 'rows="3" style="min-height:90px" placeholder="Street, Eircode, town"' })}
           <div class="row2">
@@ -144,6 +152,15 @@ export async function viewSurvey(id) {
   // Saving also refreshes the list beside it on tablets.
   const save = () => (deleted ? null : db.putJob(job).then(() => window.dispatchEvent(new Event('gj:changed'))));
   const soon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 350); };
+  $('#pickCust')?.addEventListener('click', async () => {
+    const fill = await pickCustomer();
+    if (!fill) return;
+    Object.assign(job, fill);
+    for (const [k, v] of Object.entries(fill)) { const el = $(`#f [name=${k}]`); if (el) el.value = v; }
+    pane.querySelector('.bar h1').textContent = job.customerName || 'New site survey';
+    await db.putJob(job);
+    toast(`Filled in ${job.customerName}`);
+  });
   $('#f').addEventListener('input', (e) => {
     const n = e.target.name;
     if (!n) return;
@@ -502,6 +519,7 @@ export async function viewSurveySign(id, who) {
       await db.putJob(job);
       maybeAutoBackup();
       autoCopyReport(job, 'survey').catch(() => {});
+      saveCustomerFromJob(job).catch(() => {});
       go(`/sdone/${job.id}`, { replace: true });
     } catch (e) {
       toast(friendlyError(e));
@@ -594,6 +612,7 @@ async function viewSurveySummary(job) {
         ${await cloudButton(job, 'survey')}
         ${jobStarted ? `<button class="btn primary block" data-go="/job/${h(job.id)}">Open the job</button>` : ''}
       </div>
+      ${await invoiceButtons(job, { quote: true })}
       ${jobStarted ? '' : '<p style="text-align:center;margin-top:18px"><button class="link" id="reopen">Reopen the survey to change it (admin)</button></p>'}
     </main>
     ${jobStarted ? '' : '<div class="actions"><div class="fab-row"><button class="btn go" id="start">Start the job</button></div></div>'}`);
@@ -601,6 +620,7 @@ async function viewSurveySummary(job) {
   $('#share').onclick = () => shareReport(job, 'survey');
   $('#save').onclick = () => savePdfAs(job, 'survey');
   wireCloudButton(job, 'survey');
+  wireInvoiceButtons(job);
   $('#start')?.addEventListener('click', () => startJob(job));
   $('#reopen')?.addEventListener('click', async () => {
     if (!(await requireAdmin('Enter the admin PIN to reopen a signed survey.'))) return;

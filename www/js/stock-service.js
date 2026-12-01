@@ -4,7 +4,7 @@ import { settings } from './settings.js';
 import { computeStock, transferMoves, WAREHOUSE, vanId } from './stock.js';
 import {
   syncOnce, folderAdapter, oneDriveAdapter, googleDriveAdapter, dropboxAdapter, dropboxPathRoot,
-  resolveOneDriveFolder, googleFolderId,
+  resolveOneDriveFolder, googleFolderId, makeDeviceKey, keyFingerprint,
 } from './stock-sync.js';
 import { accessToken, authedFetch, currentAuth } from './cloud-auth.js';
 
@@ -117,6 +117,43 @@ function adapterFor(s) {
   throw new Error('Stock sync isn’t set up.');
 }
 
+// ---------------------------------------------------------------- signing keys
+
+/** This device's signing key (made once; the private half can't be read out). */
+export async function deviceKey() {
+  let k = await db.get('syncKey');
+  if (!k?.privateKey || !k?.publicJwk) { k = await makeDeviceKey(); await db.set('syncKey', k); }
+  return k;
+}
+
+/** Devices this one knows, with their key fingerprints and any warnings. */
+export async function trustedDevices() {
+  const trust = (await db.get('syncTrust')) || {};
+  return Promise.all(Object.entries(trust).map(async ([id, t]) => ({
+    id, ...t, fingerprint: t.jwk ? await keyFingerprint(t.jwk) : '', pendingFingerprint: t.pendingJwk ? await keyFingerprint(t.pendingJwk) : '',
+  })));
+}
+
+async function editTrust(id, fn) {
+  const trust = (await db.get('syncTrust')) || {};
+  if (!trust[id]) return;
+  trust[id] = fn(trust[id]);
+  await db.set('syncTrust', trust);
+  await db.set('syncSeen', {}); // read every file again with the new rules
+}
+export const blockDevice = (id, blocked = true) => editTrust(id, (t) => ({ ...t, blocked }));
+export const acceptNewKey = (id) => editTrust(id, (t) => ({ ...t, jwk: t.pendingJwk || t.jwk, pendingJwk: undefined, keyChangedAt: new Date().toISOString() }));
+
+export async function syncAlerts() { return (await db.get('syncAlerts')) || []; }
+export const clearSyncAlerts = () => db.set('syncAlerts', []);
+async function addAlerts(list) {
+  if (!list?.length) return;
+  const at = new Date().toISOString();
+  const cur = await syncAlerts();
+  const next = [...list.map((text) => ({ text, at })), ...cur.filter((a) => !list.includes(a.text))].slice(0, 30);
+  await db.set('syncAlerts', next);
+}
+
 let running = null;
 let again = false;
 
@@ -142,7 +179,13 @@ export function runSync({ quiet = false } = {}) {
         importEvents: (ev) => db.importEvents(ev),
         seen: { get: async () => (await db.get('syncSeen')) || {}, set: (v) => db.set('syncSeen', v) },
         after: () => db.recomputeStock(computeStock),
+        key: await deviceKey(),
+        trust: { get: async () => (await db.get('syncTrust')) || {}, set: (v) => db.set('syncTrust', v) },
+        knownSigs: () => db.knownSigs(),
+        idsFrom: (id) => db.idsFrom(id),
+        saveSigs: (ev) => db.saveSigs(ev),
       });
+      await addAlerts(result.alerts);
       await saveSyncSettings({
         lastSyncAt: new Date().toISOString(), lastError: result.problems.length ? result.problems.join('; ') : null,
         lastResult: { imported: result.imported, devices: result.devices },

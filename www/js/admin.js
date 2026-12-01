@@ -5,6 +5,9 @@ import { db } from './db.js';
 import { settings, DEFAULT_TERMS, DEFAULT_EMAIL, DEFAULT_SURVEY_EMAIL, formatMoney } from './settings.js';
 import { adminClients, adminClient } from './admin-clients.js';
 import { adminCloud } from './admin-cloud.js';
+import { adminTools, adminTool } from './views-tools.js';
+import { viewInvoices, viewInvoice, adminInvoicing } from './views-invoices.js';
+import { toolWarnings } from './tools.js';
 import { placeLabel } from './cloud-places.js';
 import { allClients } from './clients.js';
 import { APP_TITLE } from './brand.js';
@@ -19,6 +22,7 @@ import { requireAdmin, isAdminUnlocked, lockAdmin, chooseNewPin, savePin, verify
 import { companyForm, readCompanyForm, wireLogo, restoreFromFile } from './setup.js';
 import {
   runBackup, backupMessage, createBackupBytes, listLocalBackups, readLocalBackup, sendTestEmail,
+  archiveCandidates, archiveJobs, copyMissingPdfs, storageUse,
 } from './services.js';
 import { backupFileName } from './backup.js';
 import * as native from './native.js';
@@ -56,6 +60,9 @@ export async function viewSettings() {
       </div>
       <div class="card rows">
         ${(await stockSettings()).mode === 'locations' ? row('/van', 'My van stock', 'See what’s in your van and request stock from HQ') : ''}
+        ${row('/customers', 'Customers and sites', 'Saved customers fill in new surveys and jobs')}
+        ${row('/visits', 'Repeat visits', 'Contracts with regular visits, and what’s due')}
+        ${row('/tools', 'My tools', 'Tools booked out to you: check them, report a problem')}
         ${row('/help', 'Help and manual', 'How everything works, set-up guides for your IT admin, and the manual as a PDF')}
       </div>
       <div class="card rows">
@@ -65,6 +72,8 @@ export async function viewSettings() {
         ${row('/admin/terms', 'Terms and conditions')}
         ${row('/admin/email', 'Email', settings.smtpReady(await settings.smtp()) ? 'Sending directly' : 'Not set up: uses the email app')}
         ${row('/admin/materials', 'Materials and stock', lowCount ? `${lowCount} low on stock` : '', lowCount ? '<span class="badge">!</span>' : '')}
+        ${row('/admin/invoices', 'Invoices and quotes', await invoiceSummary())}
+        ${row('/admin/tools', 'Tool register', await toolsSummary(), (await toolsWarn()) ? '<span class="badge">!</span>' : '')}
         ${row('/admin/engineers', 'Engineers', `${engineers.length} engineer${engineers.length === 1 ? '' : 's'}`)}
         ${row('/admin/backup', 'Backup and restore', backup.lastBackupAt ? `Last backup ${formatDateTime(backup.lastBackupAt)}` : 'Not backed up yet')}
         ${row('/admin/cloud', 'Cloud storage', await cloudSummary(backup))}
@@ -113,6 +122,11 @@ export async function viewAdmin(page, sub) {
     case 'sync': return viewStockSync();
     case 'backup': return adminBackup();
     case 'cloud': return adminCloud();
+    case 'tools': return adminTools();
+    case 'invoices': return viewInvoices();
+    case 'invoice': return viewInvoice(sub);
+    case 'invoicing': return adminInvoicing();
+    case 'tool': return adminTool(sub);
     default: go('/settings', { replace: true });
   }
 }
@@ -649,6 +663,19 @@ async function adminEngineers() {
 
 // ---- backup ----------------------------------------------------------------
 
+async function invoiceSummary() {
+  const docs = await db.all('invoices');
+  const unpaid = docs.filter((d) => d.kind === 'invoice' && d.status === 'sent').length;
+  return docs.length ? `${docs.filter((d) => d.kind === 'invoice').length} invoices, ${docs.filter((d) => d.kind === 'quote').length} quotes${unpaid ? `, ${unpaid} unpaid` : ''}` : 'Made from signed jobs and surveys';
+}
+
+async function toolsSummary() {
+  const tools = (await db.all('tools')).filter((t) => t.status !== 'retired');
+  const warn = toolWarnings(tools).length;
+  return tools.length ? `${tools.length} tool${tools.length === 1 ? '' : 's'}${warn ? `, ${warn} need${warn === 1 ? 's' : ''} attention` : ''}` : 'Jetters, cameras and other kit, and who has them';
+}
+const toolsWarn = async () => toolWarnings(await db.all('tools')).length;
+
 async function cloudSummary(backup) {
   const rc = await settings.reportCloud();
   const parts = [];
@@ -701,6 +728,13 @@ async function adminBackup() {
         </div>
       </div>
 
+      <div class="card" id="storage">
+        <h2>Space on this device</h2>
+        <p class="hint" id="storageInfo">Working it out…</p>
+        <p class="hint">Photos take nearly all the space, and make backups big and slow. Archiving removes the photos of old signed jobs from this device once their PDFs are safe in the cloud. Details and signatures stay.</p>
+        <button class="btn block" id="archive">Archive old jobs</button>
+      </div>
+
       <div class="card">
         <h2>Restore</h2>
         <p class="hint">Restore on this device, or on a new or second phone, tablet or PC. You can bring everything back, or just the company setup (details, logo, terms, email, engineers, PIN and materials) for another engineer’s phone.</p>
@@ -747,6 +781,50 @@ async function adminBackup() {
       toast(backupMessage(await runBackup()), 7000);
     } catch (e) { toast(friendlyError(e), 6000); }
     adminBackup();
+  };
+  storageUse().then((u) => {
+    const el = $('#storageInfo');
+    if (el) el.textContent = `Photos: ${formatBytes(u.photos)} (${u.count})${u.receipts ? ` · receipts ${formatBytes(u.receipts)}` : ''}${u.quota ? ` · the app uses ${formatBytes(u.usage)} of ${formatBytes(u.quota)} available` : ''}.`;
+  });
+  $('#archive').onclick = async () => {
+    const rc = await settings.reportCloud();
+    let days = 180;
+    for (;;) {
+      const list = await archiveCandidates(days);
+      const ready = list.filter((c) => c.ready);
+      const waiting = list.filter((c) => !c.ready);
+      const size = (l) => formatBytes(l.reduce((a, c) => a + c.bytes, 0));
+      const r = await sheet(`<h3>Archive old jobs</h3>
+        <label class="field"><span>Signed more than</span><select class="input" id="age">${[[90, '3 months ago'], [180, '6 months ago'], [365, '1 year ago'], [730, '2 years ago']].map(([d, l]) => `<option value="${d}" ${d === days ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${list.length ? `<p><strong>${list.length} job${list.length === 1 ? '' : 's'}</strong> with photos (${size(list)}).</p>
+          <p class="hint">${ready.length ? `${ready.length} ${ready.length === 1 ? 'has its PDFs' : 'have their PDFs'} in ${h(rc.provider || 'the cloud')} and can be archived now (${size(ready)}).` : 'None has its PDFs in the cloud yet.'}
+          ${waiting.length ? ` ${waiting.length} ${waiting.length === 1 ? 'isn’t' : 'aren’t'} in the cloud yet${rc.mode === 'off' ? ': set up report PDFs in Settings → Cloud storage first.' : '.'}` : ''}</p>` : '<p class="hint">Nothing to archive: no signed jobs that old still have photos here.</p>'}
+        <div class="stack">
+          ${waiting.length && rc.mode !== 'off' ? `<button class="btn block" data-a="copy">Save ${waiting.length} missing PDF${waiting.length === 1 ? '' : 's'} to ${h(rc.provider || 'the cloud')}</button>` : ''}
+          ${rc.mode === 'off' && waiting.length ? '<button class="btn block" data-a="cloud">Set up cloud storage</button>' : ''}
+          ${ready.length ? `<button class="btn block go" data-a="go">Archive ${ready.length} job${ready.length === 1 ? '' : 's'}, free ${size(ready)}</button>` : ''}
+          <button class="btn block" data-a="0">Close</button>
+        </div>`, (s2, close) => {
+        s2.querySelector('#age').onchange = (e) => close({ age: Number(e.target.value) });
+        s2.querySelectorAll('[data-a]').forEach((x) => x.addEventListener('click', () => close(x.dataset.a === '0' ? null : { a: x.dataset.a })));
+      });
+      if (!r) return;
+      if (r.age) { days = r.age; continue; }
+      if (r.a === 'cloud') { go('/admin/cloud'); return; }
+      if (r.a === 'copy') {
+        toast('Saving PDFs…', 60000);
+        const n = await copyMissingPdfs(waiting, (i, of) => toast(`Saving PDFs… ${i} of ${of}`, 60000));
+        toast(`${n} of ${waiting.length} saved to ${rc.provider || 'the cloud'}`, 5000);
+        continue;
+      }
+      if (r.a === 'go') {
+        if (!(await ask({ title: `Archive ${ready.length} job${ready.length === 1 ? '' : 's'}?`, text: `Their photos are removed from this device (${size(ready)}). The full PDFs stay in ${rc.provider || 'the cloud'}. Backups made from now on are smaller. This can’t be undone on this device.`, ok: 'Archive' }))) continue;
+        const freed = await archiveJobs(ready);
+        toast(`Archived. Freed ${formatBytes(freed)}.`, 5000);
+        adminBackup();
+        return;
+      }
+    }
   };
   $('#saveAs').onclick = async () => {
     if (!(await ensurePassword())) return;

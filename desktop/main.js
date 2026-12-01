@@ -87,9 +87,9 @@ app.whenReady().then(() => {
     }
   });
 
-  // Camera for photos and receipts; nothing else.
+  // Camera for photos and receipts, and reminders for repeat visits; nothing else.
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
-    cb(['media', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+    cb(['media', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'notifications'].includes(permission));
   });
 
   const handlers = createHandlers({

@@ -13,6 +13,9 @@
       "launchAutoHide": true,
       "backgroundColor": "#FFFFFF",
       "showSpinner": false
+    },
+    "LocalNotifications": {
+      "iconColor": "#01306E"
     }
   }
 }

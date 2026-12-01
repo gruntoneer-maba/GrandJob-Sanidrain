@@ -8,7 +8,9 @@ import { matchesTrades, searchMatch } from './trades.js';
 import {
   stockSettings, saveStockSettings, syncSettings, saveSyncSettings, stockLevels, createRequest, approveRequest,
   rejectRequest, cancelRequest, runSync, syncConfigured, resolveFolder,
+  deviceKey, trustedDevices, blockDevice, acceptNewKey, syncAlerts, clearSyncAlerts,
 } from './stock-service.js';
+import { keyFingerprint } from './stock-sync.js';
 import { PROVIDERS, providerReady, signIn, signOut, currentAuth } from './cloud-auth.js';
 import { isDesktop, isNative } from './native.js';
 import { requireAdmin } from './admin-lock.js';
@@ -197,11 +199,19 @@ export async function viewStockSync() {
     ['google', 'Google Drive (beta)', 'My Drive or a shared drive. Beta: limited to the first 100 people to sign in'],
     ['dropbox', 'Dropbox', 'A shared Dropbox folder'],
     ...(desktop ? [['folder', 'A synced folder on this PC', 'OneDrive, Google Drive or Dropbox for desktop']] : []),
-  ];
+  // Microsoft 365 and Dropbox need app registrations; they stay hidden until set up in config.js.
+  ].filter(([id]) => id === 'folder' || id === 'google' || providerReady(id) || s.provider === id);
   const chosen = s.provider || (desktop ? 'folder' : '');
   const signedIn = auth && auth.provider === chosen;
   const folderText = chosen === 'microsoft' ? s.folder?.name : chosen === 'google' ? s.folderId : chosen === 'dropbox' ? s.path : s.localFolder;
   const connected = syncConfigured({ ...s, provider: chosen, enabled: true });
+  const [devices, alerts, myKey] = connected ? await Promise.all([trustedDevices(), syncAlerts(), deviceKey()]) : [[], [], null];
+  const myPrint = myKey ? await keyFingerprint(myKey.publicJwk) : '';
+  const others = devices.filter((d) => d.id !== me.id).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const deviceRow = (d) => `<div class="line static">
+    <span class="line-main"><span class="line-name">${h(d.name || 'Unnamed device')}${d.blocked ? ' · <span class="neg">blocked</span>' : ''}</span>
+      <span class="line-sub">${d.fingerprint ? `Key ${h(d.fingerprint)}` : 'Not signing yet (older version)'}${d.pendingFingerprint ? ` · <span class="neg">new key ${h(d.pendingFingerprint)} waiting</span>` : ''}</span></span>
+    <span class="line-right">${d.pendingFingerprint ? `<button class="link" data-accept="${h(d.id)}">Accept new key</button> ` : ''}<button class="link" data-block="${h(d.id)}" data-on="${d.blocked ? '0' : '1'}">${d.blocked ? 'Unblock' : 'Block'}</button></span></div>`;
 
   render(`${bar({ title: 'Stock locations and sync', back: '/admin/materials', right: helpButton('sync') })}
     <main>
@@ -244,7 +254,32 @@ export async function viewStockSync() {
           ${s.lastError ? `<p class="error-text">${h(s.lastError)}</p>` : ''}
           <div class="photo-add"><button class="btn go" id="syncNow2">Sync now</button><button class="btn small" id="stop">Stop syncing on this device</button></div>` : ''}
       </div>
+
+      ${connected ? `<div class="card" id="security">
+        <h2>Security</h2>
+        <p class="hint">Every stock record is signed by the device that made it. Records changed by hand, made up, or sent in another device’s name are ignored and listed here. This device’s key: <strong>${h(myPrint)}</strong>.</p>
+        ${alerts.length ? `<div class="alerts">${alerts.map((a) => `<p class="error-text">${h(a.text)} <span class="hint">(${h(ago(a.at))})</span></p>`).join('')}</div>
+          <button class="link" id="clearAlerts">Clear warnings</button>` : '<p class="hint"><strong>No warnings.</strong></p>'}
+        ${others.length ? `<h3 style="margin:14px 0 4px">Devices in the folder</h3><div class="lines">${others.map(deviceRow).join('')}</div>
+          <p class="hint">Compare a key with the one shown on that device’s own Stock sync screen. Accept a new key only when you know the device was reset or replaced. Blocking ignores that device’s new records; records already in are kept.</p>` : ''}
+      </div>` : ''}
     </main>`);
+
+  $('#clearAlerts')?.addEventListener('click', async () => { await clearSyncAlerts(); viewStockSync(); });
+  $$('[data-accept]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await requireAdmin())) return;
+    if (!(await ask({ title: 'Accept the new key?', text: 'Only if you know this device was reset or replaced. Its records signed with the new key will then be accepted.', ok: 'Accept' }))) return;
+    await acceptNewKey(b.dataset.accept);
+    try { await runSync(); } catch { /* shown below */ }
+    viewStockSync();
+  }));
+  $$('[data-block]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await requireAdmin())) return;
+    const on = b.dataset.on === '1';
+    if (on && !(await ask({ title: 'Block this device?', text: 'Its new stock records will be ignored on this device. Records already in are kept.', ok: 'Block' }))) return;
+    await blockDevice(b.dataset.block, on);
+    viewStockSync();
+  }));
 
   const save = async () => { await saveStockSettings({ ...ss, mode: $('input[name=mode]:checked').value }); };
   $$('input[name=mode]').forEach((r) => r.addEventListener('change', async () => { await save(); toast('Saved'); }));

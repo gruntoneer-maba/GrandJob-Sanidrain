@@ -29,6 +29,15 @@ It is a separate app from GrandJob (`com.cybercorvus.grandjob.sanidrain`), so bo
 - **Then the job:** started from the survey with the client, customer and recommendations carried over; drainage works, pest control (bait stations, RatStops fitted, products used), follow-up, materials, before and after photos, customer and engineer signatures, and a job report in the client's branding.
 - Everything else from GrandJob: email by SMTP or the email app, encrypted backups to Google Drive, restore onto another device (**Company setup only** copies the client companies and their logos too), admin PIN, stock and vans with sync, expenses, help and manual, tablet and Windows layouts.
 
+## Customers, repeat visits, tools and invoices
+
+- **Customers and sites** are saved automatically from signed surveys and jobs, and fill in the next one.
+- **Repeat visits** (e.g. a bait station check every 6 weeks) show what's due and give a notification on the day (`@capacitor/local-notifications`).
+- **Tool register**: who has each jetter, camera and locator, with checks, faults and full history.
+- **Invoices and quotes** from signed jobs and survey estimates, in Sanidrain's style.
+- **Archiving** removes photos of old signed jobs from the device once their PDFs are in the cloud.
+- Tools, customers and repeat visits sync through the stock folder. Every shared record is **signed** (ECDSA P-256, one key per device), so records edited by hand, made up, or sent in another device's name are flagged and ignored.
+
 ## Activation (Sanidrain only)
 
 The app only works on devices activated by Sanidrain. Each install shows an Install ID; an admin turns it into an activation code with the private code-maker tool (kept outside this repository) and the engineer pastes it in. The app holds only the public key (`www/js/licence-key.js`), so codes can't be made from the app or this repository. The company name, website and logo are locked to Sanidrain.

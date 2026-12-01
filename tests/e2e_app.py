@@ -42,6 +42,14 @@ def type_pin(page, pin):
     for d in pin:
         page.click(f'.pin-keys [data-k="{d}"]')
 
+def maybe_pin(page):
+    try:
+        page.wait_for_selector('.pin-keys', timeout=1500)
+    except Exception:
+        return
+    for d in PIN:
+        page.click(f'.pin-keys [data-k="{d}"]')
+
 def sign(page):
     page.wait_for_selector('#pad')
     page.evaluate("document.querySelector('#pad').scrollIntoView({block:'center'})")
@@ -459,6 +467,94 @@ with sync_playwright() as p:
     expect(page.locator('#ef [name=to]')).to_have_value('siobhan@example.ie')
     page.click('#ef [data-a="0"]')
     print('own customer OK')
+
+    # ---------- customers: saved automatically from the signed survey and job
+    page.goto(APP + '#/customers')
+    expect(page.locator('#list')).to_contain_text('Siobhán Ó Briain')
+    page.locator('#list .line', has_text='Siobhán').click()
+    expect(page.locator('#sites textarea').first).to_have_value('12 Main Street, Ballincollig, Co. Cork')
+    shot(page, '16-customer')
+    page.goto(APP + '#/')
+    page.click('[data-tab=surveys]')
+    page.click('#new')
+    page.click('.client-pick button:has-text("Sanidrain (own customers)")')
+    page.click('#pickCust')
+    page.fill('#cq', 'ballincollig')
+    page.click('#cl [data-c]')
+    expect(page.locator('[name=customerEmail]')).to_have_value('siobhan@example.ie')
+    expect(page.locator('[name=siteAddress]')).to_have_value('12 Main Street, Ballincollig, Co. Cork')
+    print('customers OK')
+
+    # ---------- repeat visits: due today, banner on home, start a visit
+    import datetime
+    today = datetime.date.today().isoformat()
+    page.goto(APP + '#/visits')
+    page.click('#save')
+    page.select_option('#f [name=customerId]', label='Siobhán Ó Briain')
+    page.fill('#f [name=name]', 'Bait station check')
+    page.fill('#f [name=nextDue]', today)
+    page.click('#save')
+    expect(page.locator('main')).to_contain_text('Due today')
+    shot(page, '17-visits')
+    page.goto(APP + '#/')
+    expect(page.locator('#visitsDue')).to_contain_text('1 repeat visit is due this week')
+    page.goto(APP + '#/visits')
+    page.click('[data-start]')
+    expect(page.locator('[name=jobTitle]')).to_have_value('Bait station check')
+    expect(page.locator('[name=customerName]')).to_have_value('Siobhán Ó Briain')
+    visit_url = page.url
+    print('repeat visits OK')
+
+    # ---------- tools: HQ books a jetter out, the engineer checks it, ticks it on a job
+    page.goto(APP + '#/tools')
+    eng_name = page.inner_text('main h2').split('’s tools')[0]
+    page.goto(APP + '#/admin/tools')
+    maybe_pin(page)
+    page.click('#save')
+    page.fill('#f [name=name]', 'Ridgid jetter 3000 psi')
+    page.fill('#f [name=serial]', 'RJ-4471')
+    page.select_option('#f [name=holder]', label=eng_name)
+    page.click('#save')
+    expect(page.locator('#groups')).to_contain_text('Ridgid jetter 3000 psi')
+    page.goto(APP + '#/tools')
+    expect(page.locator('main')).to_contain_text('RJ-4471')
+    page.click('#check')
+    page.click('#modal [data-a="1"]')
+    expect(page.locator('#toast')).to_contain_text('All tools checked')
+    page.goto(visit_url)
+    page.locator('#toolsUsed label.chip').first.click()
+    expect(page.locator('#toolsUsed')).to_contain_text('(1)')
+    print('tools OK')
+
+    # ---------- invoice from the signed own-customer job
+    page.goto(APP + '#/')
+    page.click('[data-tab=signed]')
+    page.locator('.docket:has-text("Siobhán")').click()
+    page.click('[data-make=invoice]')
+    maybe_pin(page)
+    expect(page.locator('.bar h1')).to_contain_text('Invoice SD-INV-')
+    expect(page.locator('#f [name="b.name"]')).to_have_value('Siobhán Ó Briain')
+    expect(page.locator('#lines .inv-line')).to_have_count(1)
+    shot(page, '18-invoice')
+    with page.expect_download() as dl:
+        page.click('#share')
+    inv_pdf = os.path.join(OUT, 'e2e-invoice.pdf')
+    dl.value.save_as(inv_pdf)
+    txt = pdf_text(inv_pdf)
+    for s_ in ['INVOICE', 'SD-INV-', 'Siobhán Ó Briain', 'RatStop non-return valve 150mm', 'Total due']:
+        assert s_ in txt, f'invoice missing {s_}'
+    page.goto(APP + '#/admin/invoices')
+    expect(page.locator('main')).to_contain_text('Siobhán Ó Briain')
+    print('invoice OK')
+
+    # ---------- archiving: nothing old enough yet
+    page.goto(APP + '#/admin/backup')
+    maybe_pin(page)
+    expect(page.locator('#storageInfo')).to_contain_text('Photos:')
+    page.click('#archive')
+    expect(page.locator('#modal')).to_contain_text('Nothing to archive')
+    page.click('#modal [data-a="0"]')
+    print('archive OK')
 
     # ---------- expenses: receipts with reference numbers, report to management
     page.goto(APP + '#/')

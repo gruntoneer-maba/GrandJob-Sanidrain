@@ -2,15 +2,20 @@
 // Every job starts with a site survey for a client company; the job report and
 // the survey use that client's logo and layout.
 import { db, requestPersistentStorage } from './db.js';
+import { pickCustomer, saveCustomerFromJob, viewCustomers, viewCustomer } from './views-customers.js';
+import { viewVisits, viewContract, visitSigned, scheduleReminders, listenForReminderTaps } from './views-visits.js';
+import { dueCount } from './contracts.js';
+import { invoiceButtons, wireInvoiceButtons } from './views-invoices.js';
 import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
 import { formatDateTime } from './report.js';
 import { lineTotal, materialTotals, applyStockForJob } from './materials.js';
 import { maybeAutoBackup, autoCopyReport } from './services.js';
+import { viewMyTools, toolsUsedHtml, wireToolsUsed, recordToolUse } from './views-tools.js';
 import { hideSplash, onRestoredPhoto } from './native.js';
 import {
   h, $, $$, render, go, setRouter, runCleanups, onLeave, hideOverlays, bar, toast, ask, sheet,
-  uuid, friendlyError, ICON, combo, unitCombo, watchKeyboard, root, appEl, setRoot, isWide,
+  uuid, friendlyError, ICON, combo, unitCombo, watchKeyboard, root, appEl, setRoot, isWide, setRouteHash,
 } from './ui.js';
 import { getClient, allClients, termsFor } from './clients.js';
 import { sectionsFor, formHtml, wireForm, missingRequired, filledSections, displayValue, tableRows } from './forms.js';
@@ -42,6 +47,7 @@ async function route() {
   runCleanups();
   live.clear();
   hideOverlays();
+  setRouteHash(location.hash);
   const [, view = '', id = '', sub = ''] = (location.hash.slice(1) || '/').split('/');
   setRoot(appEl);
 
@@ -69,6 +75,11 @@ async function route() {
     case 'sign': return viewSign(id, sub || 'customer');
     case 'done': return viewDone(id);
     case 'van': return viewVan();
+    case 'tools': return viewMyTools();
+    case 'customers': return viewCustomers();
+    case 'customer': return viewCustomer(id);
+    case 'visits': return viewVisits();
+    case 'contract': return viewContract(id, sub);
     case 'expenses': return viewExpenses();
     case 'expense': return viewExpense(id);
     case 'settings': return viewSettings();
@@ -110,7 +121,8 @@ const tabOf = (j) => (j.status === 'signed' ? 'signed' : j.stage === 'survey' ? 
 async function viewList({ selected = '' } = {}) {
   const tab = sessionStorage.getItem('gj.tab') || 'surveys';
   const query = sessionStorage.getItem('gj.q') || '';
-  const [company, backup, clients] = await Promise.all([settings.company(), settings.backup(), allClients()]);
+  const [company, backup, clients, contracts, me] = await Promise.all([settings.company(), settings.backup(), allClients(), db.all('contracts'), settings.currentEngineer()]);
+  const visitsDue = dueCount(contracts, new Date(), me?.id || '');
   const clientName = (id) => clients.find((c) => c.id === id)?.name || '';
   const nudge = !backup.password
     ? { cls: 'waiting', text: 'Backups aren’t set up yet. If this device is lost, so are your surveys and jobs.', btn: 'Set up' }
@@ -119,6 +131,7 @@ async function viewList({ selected = '' } = {}) {
   render(`${bar({ brand: true, settings: true, right: `<button class="icon-btn labelled" data-go="/expenses" aria-label="Expenses">${ICON.receipt}<span>Expenses</span></button>` })}
     <main>
       ${nudge ? `<div class="sync ${nudge.cls}"><span>${h(nudge.text)}</span><button data-go="/admin/backup">${nudge.btn}</button></div>` : ''}
+      ${visitsDue ? `<div class="sync waiting" id="visitsDue"><span>${visitsDue} repeat visit${visitsDue === 1 ? ' is' : 's are'} due this week</span><button data-go="/visits">See visits</button></div>` : ''}
       <p class="company-line">${h(company.name)}</p>
       <div class="tabs" role="tablist">
         <button role="tab" data-tab="surveys" aria-selected="${tab === 'surveys'}">Surveys <span id="c-surveys"></span></button>
@@ -215,7 +228,7 @@ async function viewJob(id) {
             <input class="input" name="clientRef" value="${h(job.clientRef)}" autocapitalize="characters"></label>
         </div>
         <div class="card">
-          <h2>Customer</h2>
+          <div class="card-head"><h2>Customer</h2><button type="button" class="btn small" id="pickCust">Saved customers</button></div>
           ${field('customerName', 'Customer / occupier', { attrs: 'autocapitalize="words"' })}
           ${field('siteAddress', 'Site address', { area: true, attrs: 'rows="2" style="min-height:76px"' })}
           <div class="row2">
@@ -241,6 +254,7 @@ async function viewJob(id) {
       <div id="job-form">${formHtml(sections, job.values)}</div>
       </div><div class="col">
       <div class="card" id="materials"></div>
+      <div class="card" id="toolsUsed" hidden></div>
       <div class="card" id="photos-before"></div>
       <div class="card" id="photos-after"></div>
       <p style="text-align:center"><button class="link" id="del" style="color:var(--red)">Delete this job</button></p>
@@ -254,6 +268,15 @@ async function viewJob(id) {
   let saveTimer;
   let deleted = false;
   const save = () => (deleted ? null : db.putJob(job).then(() => live.forEach((fn) => fn())));
+  $('#pickCust')?.addEventListener('click', async () => {
+    const fill = await pickCustomer();
+    if (!fill) return;
+    Object.assign(job, fill);
+    for (const [k, v] of Object.entries(fill)) { const el = $(`#f [name=${k}]`); if (el) el.value = v; }
+    pane.querySelector('.bar h1').textContent = job.customerName || 'New job';
+    await db.putJob(job);
+    toast(`Filled in ${job.customerName}`);
+  });
   $('#f').addEventListener('input', (e) => {
     const n = e.target.name;
     if (!n) return;
@@ -269,6 +292,15 @@ async function viewJob(id) {
     saveTimer = setTimeout(save, 350);
   });
   wireForm($('#job-form'), sections, job.values, () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 350); });
+  const drawTools = async () => {
+    const el = $('#toolsUsed');
+    const html = await toolsUsedHtml(job);
+    el.hidden = !html;
+    el.innerHTML = html;
+    wireToolsUsed(el, job, () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 350); drawTools(); });
+  };
+  drawTools();
+  $('#f').addEventListener('change', (e) => { if (e.target.name === 'engineerId') drawTools(); });
   onLeave(() => { clearTimeout(saveTimer); save(); });
 
   // ---- materials
@@ -529,6 +561,9 @@ async function viewSign(id, who) {
       syncSoon();
       maybeAutoBackup();
       autoCopyReport(job, 'job').catch(() => {});
+      recordToolUse(job).catch(() => {});
+      saveCustomerFromJob(job).catch(() => {});
+      visitSigned(job).catch(() => {});
       go(`/done/${job.id}`, { replace: true });
     } catch (e) {
       toast(friendlyError(e));
@@ -575,8 +610,10 @@ async function viewSignedJob(job) {
   };
   const t = materialTotals(job.materials || [], company.vatRate);
   const money = (n) => formatMoney(n, company.currency);
+  const cloudCfg = await settings.reportCloud();
   render(`${bar({ title: job.customerName || job.ref, back: '/' })}
     <main>
+      ${job.archivedAt ? `<div class="sync"><span>Archived ${h(formatDateTime(job.archivedAt))}: ${h(job.archivedPhotos || 'the')} photo${job.archivedPhotos === 1 ? ' was' : 's were'} removed from this device. The full PDF${job.survey ? 's are' : ' is'} in ${h(cloudCfg.provider || 'the cloud folder')}. PDFs made here now have no photos.</span></div>` : ''}
       <div class="card summary">
         <h2>${h(job.jobTitle || 'Job')}</h2>
         <dl>
@@ -607,6 +644,7 @@ async function viewSignedJob(job) {
         <button class="btn block" id="save">Save PDF to…</button>
         ${await cloudButton(job, 'job')}
       </div>
+      ${await invoiceButtons(job)}
       <p style="text-align:center;margin-top:18px"><button class="link" id="del" style="color:var(--red)">Delete this job (admin)</button></p>
     </main>
     <div class="actions"><div class="fab-row"><button class="btn go" id="email">Email the report</button></div></div>`);
@@ -614,6 +652,7 @@ async function viewSignedJob(job) {
   $('#share').onclick = () => shareReport(job);
   $('#save').onclick = () => savePdfAs(job);
   wireCloudButton(job, 'job');
+  wireInvoiceButtons(job);
   $('#del').onclick = async () => {
     if (!(await requireAdmin('Enter the admin PIN to delete a signed job.'))) return;
     if (!(await ask({ title: 'Delete this signed job?', text: 'The report, photos and signatures are removed from this device. Stock used is not put back.', ok: 'Delete job', danger: true }))) return;
@@ -654,10 +693,13 @@ async function start() {
   await route();
   hideSplash();
   startAutoSync();
-  // When other devices' stock changes arrive, refresh stock-related screens.
+  listenForReminderTaps();
+  setTimeout(() => scheduleReminders({ ask: true }), 3000);
+  // When other devices' changes arrive, refresh the screens that show them.
   onSyncChange(() => {
+    scheduleReminders();
     const [, v = '', page = ''] = location.hash.slice(1).split('/');
-    const stockScreen = v === 'van' || (v === 'admin' && ['materials', 'requests'].includes(page));
+    const stockScreen = v === 'van' || v === 'tools' || v === 'visits' || v === 'customers' || (v === 'admin' && ['materials', 'requests', 'tools'].includes(page));
     if (stockScreen && document.getElementById('modal').hidden) route();
   });
   setTimeout(() => maybeAutoBackup(), 4000);

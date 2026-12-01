@@ -56,7 +56,13 @@ export function go(path, { replace = false } = {}) {
   location.hash = path;
 }
 
+// The screen being shown. A screen that finishes loading after the user has
+// already moved on (e.g. a refresh after a sync) must not draw over the new one.
+let routeHash = null;
+export const setRouteHash = (hash) => { routeHash = hash; };
+
 export function render(html) {
+  if (routeHash !== null && location.hash !== routeHash) return;
   root.innerHTML = html;
   [...root.querySelectorAll('[data-go]')].forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
   if (root === appEl) window.scrollTo(0, 0);

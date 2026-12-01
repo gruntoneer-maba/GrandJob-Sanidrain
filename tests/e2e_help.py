@@ -106,6 +106,8 @@ with sync_playwright() as p:
     page.goto(f'{APP}#/admin/sync')
     expect(page.locator('.bar h1')).to_have_text('Stock locations and sync')
     expect(page.locator('#prov')).to_contain_text('Google Drive (beta)')
+    expect(page.locator('#prov')).not_to_contain_text('Dropbox')
+    expect(page.locator('#prov')).not_to_contain_text('Microsoft 365')
     page.click('.bar [aria-label="Help"]')
     expect(page.locator('.help h2')).to_have_text('Sharing stock between devices')
     page.click('.bar [aria-label="Close help"]')

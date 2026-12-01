@@ -189,6 +189,51 @@ with sync_playwright() as p:
     hq.screenshot(path=os.path.join(SHOTS, '54-hq-locations.png'), full_page=True)
     assert len(FOLDER) == 2, list(FOLDER)
     print('HQ totals OK: warehouse 11, Ciara van 2, total 13')
+
+    # ---------- signed records: every record in the folder is signed; a hand edit is caught
+    docs = {n: json.loads(f['text']) for n, f in FOLDER.items()}
+    for n, d in docs.items():
+        assert d.get('deviceKey') and all(e.get('sig') for e in d['events'] if e['deviceId'] == d['deviceId']), n
+    hq.goto(APP + '#/admin/sync')
+    hq_id = None
+    for n, d in docs.items():
+        if any(e['type'] == 'move' and e['data'].get('location', '').startswith('van:') and e['data'].get('delta', 0) < 0 and e['deviceId'] == d['deviceId'] for e in d['events']):
+            eng_file = n
+    d = docs[eng_file]
+    used = next(e for e in d['events'] if e['type'] == 'move' and e['deviceId'] == d['deviceId'] and e['data']['delta'] < 0)
+    used['data']['delta'] = -0.0001  # pretend almost nothing was used
+    clock[0] += 1
+    FOLDER[eng_file] = {'text': json.dumps(d), 'modified': clock[0]}
+    hq.click('#syncNow2')
+    expect(hq.locator('#security')).to_contain_text('changed after being made', timeout=10000)
+    expect(hq.locator('#security')).to_contain_text('Key ')
+    hq.screenshot(path=os.path.join(SHOTS, '55-sync-security.png'), full_page=True)
+    print('signed records OK: hand edit caught')
+
+    # ---------- tools and customers travel through the same folder
+    hq.goto(APP + '#/admin/tools')
+    if hq.locator('.pin-keys').count():
+        type_pin(hq, PIN)
+    hq.click('#save')
+    hq.fill('#f [name=name]', 'CCTV camera RIDGID SeeSnake')
+    hq.select_option('#f [name=holder]', label='Ciara Walsh')
+    hq.click('#save')
+    expect(hq.locator('#groups')).to_contain_text('CCTV camera RIDGID SeeSnake')
+    hq.goto(APP + '#/customers')
+    hq.click('#save')
+    hq.fill('#f [name=name]', 'Tesco Blanchardstown')
+    hq.click('#addSite')
+    hq.fill('#sites textarea', 'Blanchardstown Centre, Dublin 15')
+    hq.click('#save')
+    hq.goto(APP + '#/van')
+    sync_now(hq)
+    eng.goto(APP + '#/van')
+    sync_now(eng)
+    eng.goto(APP + '#/tools')
+    expect(eng.locator('main')).to_contain_text('CCTV camera RIDGID SeeSnake')
+    eng.goto(APP + '#/customers')
+    expect(eng.locator('#list')).to_contain_text('Tesco Blanchardstown')
+    print('tools and customers synced OK')
     b.close()
 
 if errors:

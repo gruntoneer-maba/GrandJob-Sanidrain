@@ -292,11 +292,10 @@ export async function uploadToDrive(folderId, fileName, bytes) {
   await driveFetch(`${DRIVE_UP}/files?uploadType=multipart&supportsAllDrives=true&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
 }
 
-/** Copy one report or survey PDF to the cloud place that is set up. */
-export async function copyReportToCloud(job, kind = 'job') {
+/** Put a PDF in the cloud place that is set up for report PDFs. */
+export async function uploadPdfToCloud(bytes, fileName) {
   const cfg = await settings.reportCloud();
   if (cfg.mode === 'off') throw new Error('Choose where to save reports in Settings → Cloud storage first.');
-  const { bytes, fileName } = await makePdf(job, kind);
   if (cfg.mode === 'google') {
     let folderId = cfg.folderId;
     if (!folderId) { folderId = await ensureDriveFolder(); await settings.saveReportCloud({ folderId }); }
@@ -304,8 +303,16 @@ export async function copyReportToCloud(job, kind = 'job') {
   } else {
     await native.writeIntoFolder(cfg.uri, fileName, bytes, 'application/pdf');
   }
+  await settings.saveReportCloud({ lastAt: new Date().toISOString(), lastError: null });
+  return cfg.provider || 'the cloud';
+}
+
+/** Copy one report or survey PDF to the cloud place that is set up. */
+export async function copyReportToCloud(job, kind = 'job') {
+  const cfg = await settings.reportCloud();
+  const { bytes, fileName } = await makePdf(job, kind);
+  await uploadPdfToCloud(bytes, fileName);
   const at = new Date().toISOString();
-  await settings.saveReportCloud({ lastAt: at, lastError: null });
   const fresh = (await db.getRec('jobs', job.id)) || job;
   if (kind === 'survey' && fresh.survey) fresh.survey.cloudCopyAt = at; else fresh.cloudCopyAt = at;
   await db.putRec('jobs', fresh);
@@ -381,4 +388,95 @@ export async function readBackupFile(bytes, password) {
 
 export async function restoreBackup(decoded, mode) {
   return applyRestore(db, decoded, { mode });
+}
+
+// ---------------------------------------------------------------- archiving old jobs
+
+/**
+ * Signed jobs older than `days` that still have photos on this device. A job is
+ * "ready" once its PDFs are in the cloud (job report, and the survey if it has one),
+ * so nothing is lost when its photos are removed here.
+ */
+export async function archiveCandidates(days = 180, now = Date.now()) {
+  const cutoff = new Date(now - days * 864e5).toISOString();
+  const jobs = (await db.allJobs()).filter((j) => j.status === 'signed' && !j.archivedAt && (j.customerSignedAt || j.updatedAt || '') < cutoff);
+  const out = [];
+  for (const j of jobs) {
+    const photos = (await db.blobsForJob(j.id)).filter((b) => b.kind === 'photo');
+    if (!photos.length) continue;
+    const surveyDone = j.survey?.status === 'done';
+    out.push({ job: j, photos: photos.length, bytes: photos.reduce((a, b) => a + (b.blob?.size || 0), 0), ready: !!j.cloudCopyAt && (!surveyDone || !!j.survey.cloudCopyAt) });
+  }
+  return out;
+}
+
+/** Copy the missing PDFs of these jobs to the cloud. Returns how many jobs are now ready. */
+export async function copyMissingPdfs(list, onProgress = () => {}) {
+  let ok = 0;
+  for (const [i, c] of list.entries()) {
+    onProgress(i + 1, list.length);
+    try {
+      let j = await db.getJob(c.job.id);
+      if (j.survey?.status === 'done' && !j.survey.cloudCopyAt) { await copyReportToCloud(j, 'survey'); j = await db.getJob(j.id); }
+      if (!j.cloudCopyAt) await copyReportToCloud(j, 'job');
+      ok++;
+    } catch { /* stays not ready */ }
+  }
+  return ok;
+}
+
+/** Remove the photos of these jobs from this device (signatures, details and the PDFs in the cloud stay). */
+export async function archiveJobs(list) {
+  let freed = 0;
+  for (const c of list) {
+    const j = await db.getJob(c.job.id);
+    if (!j || j.archivedAt) continue;
+    const photos = (await db.blobsForJob(j.id)).filter((b) => b.kind === 'photo');
+    for (const b of photos) { freed += b.blob?.size || 0; await db.deleteBlob(b.id); }
+    j.archivedAt = new Date().toISOString();
+    j.archivedPhotos = photos.length;
+    await db.putRec('jobs', j);
+  }
+  return freed;
+}
+
+/** Space used by photos and receipts on this device. */
+export async function storageUse() {
+  const blobs = await db.all('blobs');
+  const sum = (k) => blobs.filter((b) => b.kind === k).reduce((a, b) => a + (b.blob?.size || 0), 0);
+  let quota = null;
+  try { quota = await navigator.storage?.estimate?.(); } catch { /* not available */ }
+  return { photos: sum('photo'), receipts: sum('receipt'), count: blobs.filter((b) => b.kind === 'photo').length, usage: quota?.usage || 0, quota: quota?.quota || 0 };
+}
+
+// ---------------------------------------------------------------- invoices and quotes
+
+export async function invoicingSettings() {
+  const { DEFAULT_INVOICING } = await import('./invoices.js');
+  return { ...DEFAULT_INVOICING, ...(await db.get('invoicing')) };
+}
+
+export async function makeInvoicePdf(d) {
+  const [{ buildInvoicePdf }, { docFileName }] = await Promise.all([import('./invoice-report.js'), import('./invoices.js')]);
+  const company = await settings.company();
+  const bytes = buildInvoicePdf(d, { company, logo: await bytesOf(company.logoId), invoicing: await invoicingSettings() });
+  return { bytes, fileName: docFileName(d) };
+}
+
+/** Make a new invoice or quote for a job (numbered on this device). */
+export async function createInvoice(job, kind = 'invoice') {
+  const { newDocument, formatNumber } = await import('./invoices.js');
+  const inv = await invoicingSettings();
+  const n = await db.nextSeq(kind);
+  const d = newDocument({ kind, job, client: await clientFor(job, job.snapshot), company: await settings.company(), settings: inv, number: formatNumber(kind === 'quote' ? inv.quotePrefix : inv.invoicePrefix, n) });
+  await db.putRec('invoices', d);
+  return d;
+}
+
+export async function sendInvoiceEmail(d, { to, cc, subject, text, useApp = false }) {
+  const { bytes, fileName } = await makeInvoicePdf(d);
+  const method = await sendPdfEmail(bytes, fileName, { to, cc, subject, text, useApp });
+  const next = { ...d, status: d.status === 'draft' ? 'sent' : d.status, emails: [...(d.emails || []), { to, cc, at: new Date().toISOString(), method }] };
+  await db.putRec('invoices', next);
+  return next;
 }

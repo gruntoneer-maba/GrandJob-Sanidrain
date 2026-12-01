@@ -5,12 +5,19 @@
 //   movements  stock changes (kept as a log so a shared stock can sync later)
 //   expenses   engineers' receipts (photos are in blobs, linked by jobId = expense id)
 //   requests   van stock requests from engineers to HQ
-//   events     shareable change log (stock moves, catalogue edits, requests) for stock sync
+//   events     shareable change log (stock moves, catalogue edits, requests, tools,
+//              customers, repeat-visit contracts) for stock sync
+//   tools      tool register: jetters, cameras… and who has them
+//   customers  customers and their sites
+//   contracts  repeat visits (e.g. a bait station check every 6 weeks)
+//   invoices   invoices and quotes made from jobs (this device only)
 //   kv         settings: company, terms, smtp, backup, engineers, fields, pin…
 
 const DB_NAME = 'grandjob-sanidrain';
-const DB_VERSION = 4;
-export const STORES = ['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'kv'];
+const DB_VERSION = 5;
+export const STORES = ['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'invoices', 'kv'];
+/** Records shared through stock sync, newest edit wins: event type → store. */
+export const SHARED = { tool: 'tools', customer: 'customers', contract: 'contracts' };
 let dbPromise = null;
 
 function open() {
@@ -34,6 +41,8 @@ function open() {
       if (!db.objectStoreNames.contains('events')) {
         db.createObjectStore('events', { keyPath: 'id' }).createIndex('deviceId', 'deviceId');
       }
+      for (const st of ['tools', 'customers', 'contracts']) if (!db.objectStoreNames.contains(st)) db.createObjectStore(st, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('invoices')) db.createObjectStore('invoices', { keyPath: 'id' }).createIndex('jobId', 'jobId');
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
     };
     req.onsuccess = () => resolve(req.result);
@@ -160,6 +169,41 @@ export const db = {
     return r;
   },
 
+  // tools, customers, contracts: shared records, logged for stock sync
+  async putShared(type, rec) {
+    const store = SHARED[type];
+    rec.updatedAt = now();
+    const me = await deviceInfo();
+    rec.updatedBy = rec.updatedBy || me.name || '';
+    await tx([store, 'events'], 'readwrite', (t) => {
+      t.objectStore(store).put(rec);
+      t.objectStore('events').put({ id: `${type}:${rec.id}:${rec.updatedAt}`, type, deviceId: me.id, at: rec.updatedAt, data: rec });
+    });
+    return rec;
+  },
+  /**
+   * Delete a shared record everywhere: its saved versions are removed and a
+   * marker with no details is shared, so other devices delete it too.
+   */
+  async deleteShared(type, id) {
+    const store = SHARED[type];
+    const me = await deviceInfo();
+    const at = now();
+    const prefix = `${type}:${id}:`;
+    await tx([store, 'events'], 'readwrite', (t) => {
+      t.objectStore(store).delete(id);
+      t.objectStore('events').delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      t.objectStore('events').put({ id: `${prefix}${at}`, type, deviceId: me.id, at, data: { id, deleted: true, name: '', updatedAt: at } });
+    });
+  },
+  /** Every saved version of a shared record, oldest first (its history). */
+  async historyOf(type, id) {
+    const prefix = `${type}:${id}:`;
+    const keys = await tx('events', 'readonly', (t) => wrap(t.objectStore('events').getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`))));
+    return keys.map((e) => e.data).sort((a, b) => (a.updatedAt || '').localeCompare(b.updatedAt || ''));
+  },
+  invoicesFor: (jobId) => tx('invoices', 'readonly', (t) => wrap(t.objectStore('invoices').index('jobId').getAll(jobId))),
+
   // sync events
   /** Events this device shares: its own, and any whose device has no file in the folder. */
   async eventsToPublish(devicesInFolder) {
@@ -168,6 +212,11 @@ export const db = {
     return all.filter((e) => e.deviceId === me.id || !devicesInFolder.has(e.deviceId));
   },
   eventIds: () => tx('events', 'readonly', (t) => wrap(t.objectStore('events').getAllKeys())).then((k) => new Set(k)),
+  /** id → signature ('' when unsigned) of every record this device has. */
+  async knownSigs() { return new Map((await this.all('events')).map((e) => [e.id, e.sig || ''])); },
+  idsFrom: (deviceId) => tx('events', 'readonly', (t) => wrap(t.objectStore('events').index('deviceId').getAllKeys(deviceId))),
+  /** Store the signatures added to this device's own records when they were first shared. */
+  saveSigs: (events) => tx('events', 'readwrite', (t) => events.forEach((e) => t.objectStore('events').put(e))),
 
   /**
    * Bring in other devices' events: store them and apply their changes.
@@ -175,7 +224,7 @@ export const db = {
    */
   async importEvents(events) {
     if (!events.length) return 0;
-    return tx(['events', 'movements', 'materials', 'requests'], 'readwrite', async (t) => {
+    return tx(['events', 'movements', 'materials', 'requests', ...Object.values(SHARED)], 'readwrite', async (t) => {
       let n = 0;
       for (const e of events) {
         if (await wrap(t.objectStore('events').getKey(e.id))) continue;
@@ -189,6 +238,20 @@ export const db = {
         } else if (e.type === 'request') {
           const cur = await wrap(t.objectStore('requests').get(e.data.id));
           if (!cur || (cur.updatedAt || '') < (e.data.updatedAt || '')) t.objectStore('requests').put(e.data);
+        } else if (SHARED[e.type]) {
+          const st = t.objectStore(SHARED[e.type]);
+          if (e.data.deleted) {
+            // Deleted on another device: remove it and its earlier versions here too.
+            const prefix = `${e.type}:${e.data.id}:`;
+            st.delete(e.data.id);
+            t.objectStore('events').delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+            t.objectStore('events').put(e);
+            continue;
+          }
+          const versions = await wrap(t.objectStore('events').getAll(IDBKeyRange.bound(`${e.type}:${e.data.id}:`, `${e.type}:${e.data.id}:\uffff`)));
+          if (versions.some((v) => v.data?.deleted)) { t.objectStore('events').delete(e.id); continue; } // already deleted
+          const cur = await wrap(st.get(e.data.id));
+          if (!cur || (cur.updatedAt || '') < (e.data.updatedAt || '')) st.put(e.data);
         }
       }
       return n;
@@ -215,6 +278,12 @@ export const db = {
     const have = await this.eventIds();
     const [moves, mats, reqs] = await Promise.all([this.all('movements'), this.all('materials'), this.all('requests')]);
     const add = [];
+    for (const [type, store] of Object.entries(SHARED)) {
+      for (const r of await this.all(store)) {
+        const id = `${type}:${r.id}:${r.updatedAt}`;
+        if (!have.has(id)) add.push({ id, type, deviceId: me.id, at: r.updatedAt || now(), data: r });
+      }
+    }
     for (const mv of moves) if (!have.has(mv.id)) add.push({ id: mv.id, type: 'move', deviceId: mv.deviceId || me.id, at: mv.at, data: { location: 'warehouse', deviceId: me.id, ...mv } });
     for (const m of mats) {
       const id = `mat:${m.id}:${m.updatedAt}`;
