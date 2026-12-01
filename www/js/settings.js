@@ -1,6 +1,6 @@
 // Company settings kept on the phone, with sensible defaults.
 import { db } from './db.js';
-import { SANIDRAIN } from './brand.js';
+import { SANIDRAIN, BRAND_LOGO_ID } from './brand.js';
 import { LOCKED_TRADES } from './trades.js';
 
 // A starting template based on the terms published on sanidrain.ie. Check it with
@@ -55,10 +55,12 @@ export const settings = {
     const saved = await db.get('company');
     return {
       name: SANIDRAIN.name, address: SANIDRAIN.address, phone: SANIDRAIN.phone, email: SANIDRAIN.email, website: SANIDRAIN.website,
-      vatNumber: '', regNumber: '', vatRate: 13.5, currency: 'EUR', logoId: null, ...saved, trades: LOCKED_TRADES,
+      vatNumber: '', regNumber: '', vatRate: 13.5, currency: 'EUR', ...saved, trades: LOCKED_TRADES,
+      // Locked to Sanidrain: this edition can't be rebranded for another business.
+      name: SANIDRAIN.name, website: SANIDRAIN.website, logoId: BRAND_LOGO_ID,
     };
   },
-  saveCompany: (c) => db.set('company', c),
+  saveCompany: (c) => db.set('company', { ...c, name: SANIDRAIN.name, website: SANIDRAIN.website, logoId: BRAND_LOGO_ID }),
 
   async terms() {
     const t = await db.get('terms');

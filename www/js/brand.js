@@ -1,5 +1,6 @@
 // Sanidrain branding: the contractor this edition of GrandJob is built for.
-// Details are from sanidrain.ie; they pre-fill company setup and can be changed there.
+// Details are from sanidrain.ie. The company name, website and logo are locked;
+// admins can change the address, phone, email, VAT and registration numbers.
 // The site lists no VAT, CRO number or Eircode: add those in setup.
 
 export const APP_TITLE = 'GrandJob Sanidrain';
@@ -23,8 +24,8 @@ export const COLOURS = {
   red: '#EA4B43',
 };
 
-// The Sanidrain logo shipped with the app (JPEG for the PDF writer). It is used
-// for the app and for Sanidrain's own reports until an admin chooses another.
+// The Sanidrain logo shipped with the app (JPEG for the PDF writer). It is always
+// used for the app and for Sanidrain's own reports; it can't be replaced.
 export const LOGO_FILE = 'img/brand/sanidrain-logo.jpg';
 // Set to true once img/brand/sanidrain-logo.jpg is added to the app.
 export const HAS_LOGO_FILE = true;
@@ -40,4 +41,18 @@ export async function bundledLogo() {
   } catch {
     return null;
   }
+}
+
+export const BRAND_LOGO_ID = 'company-logo';
+
+/** Makes sure Sanidrain's reports use the bundled logo (even after restoring a backup). */
+export async function ensureBrandLogo() {
+  try {
+    const { db } = await import('./db.js');
+    const blob = await bundledLogo();
+    if (!blob) return;
+    const cur = await db.getBlob(BRAND_LOGO_ID);
+    if (cur?.blob && cur.blob.size === blob.size) return;
+    await db.putBlob({ id: BRAND_LOGO_ID, jobId: null, kind: 'logo', blob });
+  } catch { /* storage not ready: try again next start */ }
 }

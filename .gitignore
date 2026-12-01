@@ -7,3 +7,4 @@ tests/out/
 desktop/node_modules/
 desktop/dist/
 desktop/www/
+__pycache__/

@@ -2,6 +2,7 @@
 Needs tests/out/e2e.gjbackup from e2e_app.py."""
 import os, sys, json
 from playwright.sync_api import sync_playwright, expect
+from licence_helper import use_test_key, activate
 
 BASE = os.environ.get('BASE', 'http://localhost:8787')
 APP = f'{BASE}/www/index.html'
@@ -44,12 +45,14 @@ def type_pin(page, pin):
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'])
     ctx = b.new_context(viewport={'width': 1280, 'height': 800})
+    use_test_key(ctx)
     ctx.grant_permissions(['camera'])
     ctx.add_init_script(BRIDGE)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append('CSP: ' + m.text) if 'Content Security Policy' in m.text else None)
     page.goto(APP)
+    activate(page)
     with page.expect_file_chooser() as fc:
         page.click('#restore')
     fc.value.set_files(os.path.join(OUT, 'e2e.gjbackup'))

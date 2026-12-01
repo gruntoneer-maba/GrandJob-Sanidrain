@@ -80,6 +80,29 @@ export async function shareFile(bytes, fileName, mimeType, title) {
   downloadBlob(new Blob([bytes], { type: mimeType }), fileName);
 }
 
+/** Share a short text (WhatsApp, email…), or copy it where sharing isn't available. Returns 'shared' or 'copied'. */
+export async function shareText(text, title) {
+  if (isNative() && Share()) { await Share().share({ title, text, dialogTitle: title }); return 'shared'; }
+  if (!isDesktop() && navigator.share) {
+    try { await navigator.share({ title, text }); return 'shared'; } catch (e) { if (e?.name === 'AbortError') return 'shared'; }
+  }
+  await copyText(text);
+  return 'copied';
+}
+
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch { /* fall back */ }
+  const t = document.createElement('textarea');
+  t.value = text;
+  t.setAttribute('readonly', '');
+  t.style.position = 'fixed';
+  t.style.opacity = '0';
+  document.body.appendChild(t);
+  t.select();
+  document.execCommand('copy');
+  t.remove();
+}
+
 export function downloadBlob(blob, fileName) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

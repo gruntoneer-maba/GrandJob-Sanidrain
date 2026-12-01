@@ -28,6 +28,9 @@ import { viewHelp } from './views-help.js';
 import { stockSettings, stockLevels, syncSoon, startAutoSync, onSyncChange } from './stock-service.js';
 import { jobLocation, vanId } from './stock.js';
 import { requireAdmin } from './admin-lock.js';
+import { licence } from './licence.js';
+import { viewActivate } from './views-activate.js';
+import { ensureBrandLogo } from './brand.js';
 
 const live = new Set();
 
@@ -42,6 +45,8 @@ async function route() {
   const [, view = '', id = '', sub = ''] = (location.hash.slice(1) || '/').split('/');
   setRoot(appEl);
 
+  // Only devices activated by Sanidrain can use the app.
+  if (!(await licence()).ok) return viewActivate(() => route());
   if (view === 'help') return viewHelp(id);
   if (!(await settings.setupDone())) {
     if (view === 'setup') return viewSetup(id);
@@ -618,6 +623,7 @@ async function viewSignedJob(job) {
 
 async function start() {
   requestPersistentStorage();
+  await ensureBrandLogo();
   watchKeyboard();
   // Android can close the app while the camera or gallery is open. Remember the
   // screen so a restart comes back to the same survey, job or receipt.

@@ -528,3 +528,6 @@ body.drawing-open #toast { z-index: 60; }
 .welcome-logo { background: #fff; border-radius: 18px; padding: 14px 18px; margin-bottom: 26px; max-width: 360px; }
 .welcome-logo img { display: block; width: 100%; height: auto; }
 .welcome-hero h1 { font-size: 40px; }
+
+/* Activation */
+.install-id { font: 800 30px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.08em; text-align: center; padding: 16px 8px; margin: 4px 0 10px; background: #fff; border: 2px dashed var(--line, #c9d3e0); border-radius: 14px; color: var(--ink, #0b1b33); user-select: all; }

@@ -2,6 +2,7 @@
 Needs tests/out/e2e.gjbackup from e2e_app.py."""
 import os, sys, json, re
 from playwright.sync_api import sync_playwright, expect
+from licence_helper import use_test_key, activate
 
 BASE = os.environ.get('BASE', 'http://localhost:8787')
 APP = f'{BASE}/www/index.html'
@@ -47,6 +48,7 @@ def type_pin(page, pin):
 
 def restore(page, mode):
     page.goto(APP)
+    activate(page)
     with page.expect_file_chooser() as fc:
         page.click('#restore')
     fc.value.set_files(os.path.join(OUT, 'e2e.gjbackup'))
@@ -58,6 +60,7 @@ def restore(page, mode):
 
 def device(browser, width, height):
     ctx = browser.new_context(viewport={'width': width, 'height': height})
+    use_test_key(ctx)
     ctx.expose_function('pyFolder', py_folder)
     ctx.add_init_script(BRIDGE)
     page = ctx.new_page()

@@ -29,11 +29,21 @@ Everything is stored **on the device**: no account, no server and no monthly bil
 
 > Because the data is on the device, set up backups on day one. See [[backup|Backups and restore]].
 
+## Activating a device
+
+GrandJob Sanidrain only works for Sanidrain. A new install opens on the activation screen:
+
+1. Tap **Send ID** and send the **Install ID** to your Sanidrain admin.
+2. The admin makes an activation code for that ID and sends it back.
+3. Paste the code and tap **Activate**.
+
+Each code only works on the device it was made for. If you reinstall the app or clear its data, the device gets a new Install ID and needs a new code. Your Install ID is also shown in **Settings → About**.
+
 ## Setting up Sanidrain
 
 The first time you open the app, tap **Set up Sanidrain on this device**. There are five steps:
 
-1. **Company:** Sanidrain's details are filled in from sanidrain.ie. Check them, add the VAT number and VAT rate, and the logo. The trades are fixed: drainage and pest control.
+1. **Company:** Sanidrain's details are filled in from sanidrain.ie. The company name, website and logo are fixed. Check the address and contact details, and add the VAT number and VAT rate. The trades are fixed: drainage and pest control.
 2. **Client companies:** Owl Pest Control, Rentokil and Clear Pest Control are already there with their logos and report layouts. Remove any you don't need, or add others.
 3. **Engineers:** add everyone who will use the app. Each engineer's name prints on the surveys and reports they sign.
 4. **Admin PIN:** choose a 6-digit PIN. It protects company settings, client companies, the stock list, backups and deleting signed jobs.

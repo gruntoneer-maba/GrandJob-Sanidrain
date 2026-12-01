@@ -143,7 +143,7 @@ export async function adminClient(id) {
       <main><form id="cf" autocomplete="off">
         <div class="card">
           <h2>Company</h2>
-          ${client.self ? `<p class="hint">Sanidrain’s own customers. Reports use Sanidrain’s company details and logo (${h(company.name)}), which you change in Company details and logo.</p>` : `
+          ${client.self ? `<p class="hint">Sanidrain’s own customers. Reports use Sanidrain’s company details and logo (${h(company.name)}), set in Company details.</p>` : `
           <div class="logo-pick">
             <div class="logo-box">${logoUrl ? `<img src="${logoUrl}" alt="Client logo">` : '<span>No logo</span>'}</div>
             <div><button type="button" class="btn small" id="logoBtn">${logoUrl ? 'Change logo' : 'Add logo'}</button>

@@ -15,7 +15,7 @@ const ITERATIONS = 200000;
 // including the client companies and their report layouts.
 export const SETUP_KV = ['company', 'clients', 'terms', 'smtp', 'emailTemplate', 'surveyEmailTemplate', 'engineers', 'materialFields', 'pin', 'backup', 'setupDone', 'expenseSettings', 'stockSettings', 'syncSettings'];
 // Never restored onto another phone: which engineer uses *this* phone.
-const DEVICE_KV = ['currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'syncSeen', 'syncSeeded', 'expenseEngineerId'];
+const DEVICE_KV = ['installId', 'licence', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'syncSeen', 'syncSeeded', 'expenseEngineerId'];
 
 async function deriveKey(password, salt) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);

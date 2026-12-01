@@ -1,6 +1,7 @@
 """Tablet layout test (landscape 1280x800). Needs tests/out/e2e.gjbackup from e2e_app.py."""
 import os, sys
 from playwright.sync_api import sync_playwright, expect
+from licence_helper import use_test_key, activate
 
 BASE = os.environ.get('BASE', 'http://localhost:8787')
 APP = f'{BASE}/www/index.html'
@@ -16,10 +17,12 @@ def shot(page, name):
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     ctx = b.new_context(viewport={'width': 1280, 'height': 800}, has_touch=True)
+    use_test_key(ctx)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append('CSP: ' + m.text) if 'Content Security Policy' in m.text else None)
     page.goto(APP)
+    activate(page)
     shot(page, '30-tablet-welcome')
     with page.expect_file_chooser() as fc:
         page.click('#restore')

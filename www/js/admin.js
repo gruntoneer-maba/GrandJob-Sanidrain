@@ -21,6 +21,7 @@ import {
 import { backupFileName } from './backup.js';
 import * as native from './native.js';
 import { CONFIG } from './config.js';
+import { licence, installId } from './licence.js';
 import {
   h, $, $$, render, go, bar, row, toast, ask, askText, sheet, pinPad, uuid, friendlyError, formatBytes, ICON, onLeave,
   combo, unitCombo,
@@ -38,6 +39,7 @@ export async function viewSettings() {
   ]);
   const others = clients.filter((c) => !c.self);
   const unlocked = isAdminUnlocked();
+  const lic = await licence();
   const version = CONFIG.VERSION.startsWith('__') ? 'development build' : CONFIG.VERSION;
   const lowCount = (await db.allMaterials()).filter((m) => m.active !== false && isLowStock(m)).length;
   const lock = unlocked ? '' : `<span class="row-lock">${ICON.lock}</span>`;
@@ -56,7 +58,7 @@ export async function viewSettings() {
       </div>
       <div class="card rows">
         <h2>Admin ${unlocked ? '<span class="pill">Unlocked</span>' : ''}</h2>
-        ${row('/admin/company', 'Company details and logo', company.name)}
+        ${row('/admin/company', 'Company details', company.name)}
         ${row('/admin/clients', 'Client companies', others.length ? `${others.length} client${others.length === 1 ? '' : 's'}: ${others.map((c) => c.name).join(', ')}` : 'Add the companies Sanidrain works for')}
         ${row('/admin/terms', 'Terms and conditions')}
         ${row('/admin/email', 'Email', settings.smtpReady(await settings.smtp()) ? 'Sending directly' : 'Not set up: uses the email app')}
@@ -69,6 +71,7 @@ export async function viewSettings() {
       <div class="card about">
         <h2>About</h2>
         <p><strong>${h(APP_TITLE)}</strong><br>Version ${h(version)}</p>
+        <p class="hint" id="licenceInfo">${lic.ok ? `Activated${lic.name ? ` for ${h(lic.name)}` : ''}${lic.expires ? ` until ${h(lic.expires)}` : ''}` : 'Not activated'} · Install ID ${h(await installId())}</p>
         <p>Site surveys, job reports and sign-off for Sanidrain’s drain cleaning and pest control work, in each client company’s own layout. Your data stays on this device and in your own backups.</p>
         <p>Made by <strong>${h(MADE_BY)}</strong> for <strong>${h(MADE_FOR)}</strong>.<br>© ${new Date().getFullYear()} ${h(CONFIG.COMPANY_LEGAL.replace(/\.$/, ""))}. All rights reserved.</p>
         <details class="credits"><summary>Credits and licences</summary><dl>${CREDITS.map(([k, v]) => `<dt>${h(k)}</dt><dd>${h(v)}</dd>`).join('')}</dl></details>

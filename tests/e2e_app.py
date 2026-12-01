@@ -4,6 +4,7 @@ Run: node tests/serve.mjs 8787 &  python3 tests/e2e_app.py
 """
 import os, re, sys, subprocess
 from playwright.sync_api import sync_playwright, expect
+from licence_helper import use_test_key, activate
 
 BASE = os.environ.get('BASE', 'http://localhost:8787')
 APP = f'{BASE}/www/index.html'
@@ -20,6 +21,7 @@ def shot(page, name, full=True):
 
 def new_phone(browser):
     ctx = browser.new_context(viewport={'width': 400, 'height': 860}, device_scale_factor=2, is_mobile=True, has_touch=True, accept_downloads=True)
+    use_test_key(ctx)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append('CSP: ' + m.text) if 'Content Security Policy' in m.text else None)
@@ -59,18 +61,30 @@ with sync_playwright() as p:
 
     # ---------- welcome + setup wizard (Sanidrain details are filled in)
     page.goto(APP)
+    # ---------- the app is locked until this device is activated
+    page.wait_for_selector('#installId')
+    shot(page, '00-activate')
+    page.fill('#code', 'SD1.not-a-real.code')
+    page.click('#activate')
+    expect(page.locator('#err')).to_be_visible()
+    page.goto(APP + '#/settings')
+    expect(page.locator('#installId')).to_be_visible()
+    activate(page, 'Engineer phone')
     expect(page.locator('#start')).to_have_text('Set up Sanidrain on this device')
     shot(page, '01-welcome')
     page.click('#start')
-    expect(page.locator('#logoBtn')).to_be_visible()
+    # company name, website and logo are locked to Sanidrain
+    expect(page.locator('#logoBox img')).to_be_visible()
+    expect(page.locator('#logoBtn')).to_have_count(0)
     assert page.input_value('[name=name]') == 'Sanidrain Environmental A to Z Ltd'
+    assert page.get_attribute('[name=name]', 'readonly') is not None
+    assert page.get_attribute('[name=website]', 'readonly') is not None
     assert 'Damastown' in page.input_value('[name=address]')
     assert page.input_value('[name=phone]') == '087 321 3668'
     expect(page.locator('.trade-lock')).to_contain_text('Drainage & Drain Cleaning')
     expect(page.locator('.trade-lock')).to_contain_text('Pest Control')
     assert page.locator('[name=trades]').count() == 0, 'trades cannot be changed'
     page.fill('[name=vatNumber]', 'IE1234567T')
-    choose_file(page, '#logoBtn', os.path.join(FX, 'logo.jpg'))
     expect(page.locator('#logoBox img')).to_be_visible()
     shot(page, '02-setup-company')
     page.click('#next')
@@ -453,6 +467,7 @@ with sync_playwright() as p:
     # ---------- company setup only on a second engineer's phone: clients come across
     ctx2, p2 = new_phone(browser)
     p2.goto(APP)
+    activate(p2, 'Second phone')
     choose_file(p2, '#restore', backup_path)
     p2.fill('#modal input[type=password]', 'wrong-password')
     p2.click('#modal button.primary')
@@ -480,6 +495,7 @@ with sync_playwright() as p:
     # ---------- restore everything on a replacement phone
     ctx3, p3 = new_phone(browser)
     p3.goto(APP)
+    activate(p3, 'Replacement phone')
     choose_file(p3, '#restore', backup_path)
     p3.fill('#modal input[type=password]', 'van-backup-2026')
     p3.click('#modal button.primary')
@@ -500,6 +516,7 @@ with sync_playwright() as p:
     page.goto(APP + '#/settings')
     expect(page.locator('.about')).to_contain_text('GrandJob Sanidrain')
     expect(page.locator('.about')).to_contain_text('Made by Andrei B. A. for Sanidrain Environmental ATOZ LTD')
+    expect(page.locator('#licenceInfo')).to_contain_text('Activated for Engineer phone')
     page.click('.credits summary')
     expect(page.locator('.credits')).to_contain_text('Map imagery © Google')
     expect(page.locator('.rows', has_text='Client companies')).to_contain_text('4 clients: Clear Pest Control, Owl Pest Control, Rentokil, Test Facilities Ltd')

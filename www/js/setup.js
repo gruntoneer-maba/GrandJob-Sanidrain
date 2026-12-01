@@ -8,7 +8,7 @@ import { readBackupFile, restoreBackup } from './services.js';
 import { describeBackup } from './backup.js';
 import { formatDateTime } from './report.js';
 import { TRADES, LOCKED_TRADES } from './trades.js';
-import { bundledLogo, APP_TITLE } from './brand.js';
+import { bundledLogo, APP_TITLE, SANIDRAIN } from './brand.js';
 import { saveClient, clientLogoId, clientFromPreset, CLIENT_PRESETS } from './clients.js';
 
 const draft = { company: null, logoBlob: null, logoTried: false, clients: null, engineers: [], terms: DEFAULT_TERMS };
@@ -69,19 +69,17 @@ export function companyForm(c, { logoUrl = '' } = {}) {
     : `<input class="input" name="${name}" value="${h(c[name])}" type="${opts.type || 'text'}" ${opts.attrs || ''}>`}</label>`;
   return `
     <div class="logo-pick">
-      <div class="logo-box" id="logoBox">${logoUrl ? `<img src="${logoUrl}" alt="Company logo">` : '<span>No logo</span>'}</div>
-      <div><button type="button" class="btn small" id="logoBtn">${logoUrl ? 'Change logo' : 'Add logo'}</button>
-      ${logoUrl ? '<button type="button" class="link" id="logoDel" style="margin-left:10px">Remove</button>' : ''}
-      <p class="hint" style="margin:6px 0 0">Shown on Sanidrain’s own reports, and as “carried out by” on client reports.</p></div>
+      <div class="logo-box" id="logoBox">${logoUrl ? `<img src="${logoUrl}" alt="Sanidrain logo">` : '<span>Sanidrain</span>'}</div>
+      <div><p class="hint" style="margin:0">This edition is for Sanidrain only: the company name, website and logo are fixed. They’re shown on Sanidrain’s own reports, and as “carried out by” on client reports.</p></div>
     </div>
-    ${f('name', 'Company name', { attrs: 'autocomplete="organization" required' })}
+    ${f('name', 'Company name', { attrs: 'readonly aria-readonly="true"' })}
     <div class="field"><span>Trades</span>
       <div class="trade-lock">${TRADES.map((t) => `<span>${h(t.name)}</span>`).join('')}</div>
       <p class="hint" style="margin-top:-8px">This edition is set up for drainage and pest control only. The stock list and ready-made items show what fits.</p>
     </div>
     ${f('address', 'Address', { area: true })}
     <div class="row2">${f('phone', 'Phone', { type: 'tel' })}${f('email', 'Email', { type: 'email' })}</div>
-    ${f('website', 'Website', { optional: true })}
+    ${f('website', 'Website', { attrs: 'readonly aria-readonly="true"' })}
     <div class="row2">${f('vatNumber', 'VAT number', { optional: true })}${f('regNumber', 'Company reg. no.', { optional: true })}</div>
     <div class="row2">
       <label class="field"><span>VAT rate on materials %</span><input class="input" name="vatRate" type="number" inputmode="decimal" step="0.1" min="0" value="${h(c.vatRate)}"></label>
@@ -93,10 +91,11 @@ export function companyForm(c, { logoUrl = '' } = {}) {
 export function readCompanyForm(form, base) {
   const fd = new FormData(form);
   const d = Object.fromEntries(fd);
-  return { ...base, ...d, trades: LOCKED_TRADES, name: String(d.name || '').trim(), vatRate: Number(d.vatRate) || 0 };
+  return { ...base, ...d, trades: LOCKED_TRADES, name: SANIDRAIN.name, website: SANIDRAIN.website, vatRate: Number(d.vatRate) || 0 };
 }
 
 export function wireLogo(onPick, onRemove) {
+  if (!$('#logoBtn')) return; // the Sanidrain logo is fixed
   $('#logoBtn').onclick = async () => {
     const file = await pickFile('image/*');
     if (!file) return;

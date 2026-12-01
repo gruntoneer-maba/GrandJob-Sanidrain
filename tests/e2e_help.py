@@ -2,6 +2,7 @@
 Needs tests/out/e2e.gjbackup from e2e_app.py."""
 import os
 from playwright.sync_api import sync_playwright, expect
+from licence_helper import use_test_key, activate
 
 BASE = os.environ.get('BASE', 'http://localhost:8787')
 APP = f'{BASE}/www/index.html'
@@ -21,12 +22,14 @@ def pin(page, digits='482915'):
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     ctx = b.new_context(viewport={'width': 400, 'height': 860}, has_touch=True, accept_downloads=True)
+    use_test_key(ctx)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append('CSP: ' + m.text) if 'Content Security Policy' in m.text else None)
 
     # Before setup: the welcome screen links to Help.
     page.goto(APP)
+    activate(page)
     page.click('text=Read how GrandJob Sanidrain works')
     expect(page.locator('.bar h1')).to_have_text('Help')
     expect(page.locator('#hidx .card.rows')).to_have_count(3)

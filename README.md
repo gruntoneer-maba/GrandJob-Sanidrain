@@ -29,6 +29,10 @@ It is a separate app from GrandJob (`com.cybercorvus.grandjob.sanidrain`), so bo
 - **Then the job:** started from the survey with the client, customer and recommendations carried over; drainage works, pest control (bait stations, RatStops fitted, products used), follow-up, materials, before and after photos, customer and engineer signatures, and a job report in the client's branding.
 - Everything else from GrandJob: email by SMTP or the email app, encrypted backups to Google Drive, restore onto another device (**Company setup only** copies the client companies and their logos too), admin PIN, stock and vans with sync, expenses, help and manual, tablet and Windows layouts.
 
+## Activation (Sanidrain only)
+
+The app only works on devices activated by Sanidrain. Each install shows an Install ID; an admin turns it into an activation code with the private code-maker tool (kept outside this repository) and the engineer pastes it in. The app holds only the public key (`www/js/licence-key.js`), so codes can't be made from the app or this repository. The company name, website and logo are locked to Sanidrain.
+
 ## Still needed
 
 - **VAT number, company registration number and Eircode:** sanidrain.ie doesn't list them. Add them in the setup wizard or Settings → Company details.
