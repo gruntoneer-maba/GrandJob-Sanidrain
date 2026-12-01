@@ -598,7 +598,7 @@ Sign out in GrandJob Sanidrain, or remove GrandJob Sanidrain at dropbox.com → 
     title: 'Credits and licences',
     summary: 'Who made the app, and the logos, map imagery and libraries it uses.',
     body: `
-GrandJob Sanidrain was made by **Andrei B. A.** for **Sanidrain Environmental ATOZ LTD**, built on GrandJob. © CyberCorvus Ltd. All rights reserved.
+GrandJob Sanidrain was made by **Andrei B. A.** for **Sanidrain Environmental ATOZ LTD**, built on GrandJob.
 
 ## Logos and pictures
 

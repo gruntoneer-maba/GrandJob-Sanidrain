@@ -5,7 +5,7 @@ export const CONFIG = {
   // Stock sync sign-in (filled in by the GitHub build; see README → Stock sync).
   MS_CLIENT_ID: '__MS_CLIENT_ID__',
   DROPBOX_APP_KEY: '__DROPBOX_APP_KEY__',
-  COMPANY_LEGAL: 'CyberCorvus Ltd',
+  COMPANY_LEGAL: 'Andrei B. A.',
   AUTHOR: 'Andrei B. A.',
   MADE_FOR: 'Sanidrain Environmental ATOZ LTD',
 };

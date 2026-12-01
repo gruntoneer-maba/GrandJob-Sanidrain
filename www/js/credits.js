@@ -3,7 +3,7 @@ export const MADE_BY = 'Andrei B. A.';
 export const MADE_FOR = 'Sanidrain Environmental ATOZ LTD';
 
 export const CREDITS = [
-  ['App', `Made by ${MADE_BY} for ${MADE_FOR}. Built on GrandJob. © CyberCorvus Ltd. All rights reserved.`],
+  ['App', `Made by ${MADE_BY} for ${MADE_FOR}. Built on GrandJob.`],
   ['Sanidrain name and logo', `© ${MADE_FOR}. Used in this app with its permission.`],
   ['Client logos', 'Owl Pest Control, Rentokil and Clear Pest Control names and logos are trademarks of their owners. They appear only on reports made for those companies.'],
   ['Site drawings', 'Site drawings are drawn on Google Maps screenshots. Map imagery © Google and its data providers.'],

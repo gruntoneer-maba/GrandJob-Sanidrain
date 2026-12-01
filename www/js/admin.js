@@ -70,7 +70,7 @@ export async function viewSettings() {
         <h2>About</h2>
         <p><strong>${h(APP_TITLE)}</strong><br>Version ${h(version)}</p>
         <p>Site surveys, job reports and sign-off for Sanidrain’s drain cleaning and pest control work, in each client company’s own layout. Your data stays on this device and in your own backups.</p>
-        <p>Made by <strong>${h(MADE_BY)}</strong> for <strong>${h(MADE_FOR)}</strong>.<br>© ${new Date().getFullYear()} ${h(CONFIG.COMPANY_LEGAL)}. All rights reserved.</p>
+        <p>Made by <strong>${h(MADE_BY)}</strong> for <strong>${h(MADE_FOR)}</strong>.<br>© ${new Date().getFullYear()} ${h(CONFIG.COMPANY_LEGAL.replace(/\.$/, ""))}. All rights reserved.</p>
         <details class="credits"><summary>Credits and licences</summary><dl>${CREDITS.map(([k, v]) => `<dt>${h(k)}</dt><dd>${h(v)}</dd>`).join('')}</dl></details>
       </div>
     </main>`);

@@ -183,7 +183,7 @@ export function buildManual(assets = {}) {
       if (i === 0) return;
       const fy = A4.height - 30;
       d.line(M, fy - 12, A4.width - M, fy - 12, { color: C.rule });
-      d.text(M, fy, pdfSafe(`GrandJob Sanidrain${company.name ? ` · ${company.name}` : ''} · © CyberCorvus Ltd`), { size: 7.5, color: C.grey });
+      d.text(M, fy, pdfSafe(`GrandJob Sanidrain${company.name ? ` · ${company.name}` : ''}`), { size: 7.5, color: C.grey });
       const right = `Page ${i + 1} of ${count}`;
       d.text(A4.width - M - textWidth(right, 7.5), fy, right, { size: 7.5, color: C.grey });
     },

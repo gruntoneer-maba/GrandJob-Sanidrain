@@ -5,7 +5,7 @@
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
-  "author": "CyberCorvus Ltd",
+  "author": "Andrei B. A.",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "dev": "node tests/serve.mjs 8787",
