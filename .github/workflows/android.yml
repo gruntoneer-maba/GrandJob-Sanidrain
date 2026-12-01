@@ -19,7 +19,17 @@ jobs:
     # server before any app is built.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # This repository uses SHA-256 commit ids, which actions/checkout can't fetch,
+      # so the code is checked out with plain git.
+      - name: Check out the code
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git -c credential.helper= clone --no-checkout "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch origin "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -54,7 +64,17 @@ jobs:
     needs: email-test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # This repository uses SHA-256 commit ids, which actions/checkout can't fetch,
+      # so the code is checked out with plain git.
+      - name: Check out the code
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git -c credential.helper= clone --no-checkout "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch origin "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -167,7 +187,17 @@ jobs:
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # This repository uses SHA-256 commit ids, which actions/checkout can't fetch,
+      # so the code is checked out with plain git.
+      - name: Check out the code
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git -c credential.helper= clone --no-checkout "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch origin "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
