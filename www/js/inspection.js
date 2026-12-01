@@ -33,6 +33,25 @@ export const LINE_TYPES = [
   { id: 'unknown', label: 'Unknown line', colour: '#F2A900', dash: true },
 ];
 
+/** Symbols stamped on drawings and photos: a red square for a manhole, a yellow star for damaged pipe. */
+export const MARKS = [
+  { id: 'manhole', label: 'Manhole', colour: '#E53935' },
+  { id: 'damage', label: 'Damaged pipe', colour: '#FFD400' },
+];
+
+/** Corners of the damage star around (cx, cy), radius r: 9 uneven spikes, so it reads as a break, not a decoration. */
+export function damageStar(cx, cy, r) {
+  const spikes = [1, 0.72, 0.95, 0.66, 1.08, 0.78, 0.9, 0.7, 1.02];
+  const pts = [];
+  spikes.forEach((k, i) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / spikes.length;
+    const b = a + Math.PI / spikes.length;
+    pts.push([cx + Math.cos(a) * r * k, cy + Math.sin(a) * r * k]);
+    pts.push([cx + Math.cos(b) * r * 0.45, cy + Math.sin(b) * r * 0.45]);
+  });
+  return pts;
+}
+
 export const CODES = [
   ['F', 'Foul'], ['S', 'Storm'], ['MH', 'Manhole'], ['AJ', 'Access junction'], ['G', 'Gully'],
   ['B', 'Buried'], ['ND', 'Next door'], ['L', 'Main line'], ['u/s', 'Upstream'], ['d/s', 'Downstream'],

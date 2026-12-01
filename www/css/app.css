@@ -587,3 +587,8 @@ table.mini th { text-align: left; font-size: 12px; color: var(--grey, #5a6b82); 
 table.mini td { padding: 6px; border-bottom: 1px solid var(--line); }
 table.mini th:not(:first-child), table.mini td:not(:first-child) { text-align: right; }
 .pill.ok { background: #DDF3E4; color: #135A2A; }
+
+/* Drawing stamps in the toolbar */
+.draw-tools .mk { display: inline-block; width: 18px; height: 18px; flex: none; }
+.draw-tools .mk.mh { background: #E53935; border: 2px solid #111; }
+.draw-tools .mk.dmg { background: #FFD400; clip-path: polygon(50% 0, 60% 32%, 92% 18%, 72% 48%, 100% 62%, 66% 68%, 74% 100%, 50% 76%, 24% 98%, 32% 66%, 0 58%, 28% 44%, 10% 14%, 40% 30%); }

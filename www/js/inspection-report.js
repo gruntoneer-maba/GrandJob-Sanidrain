@@ -14,7 +14,7 @@ import { COLOURS } from './brand.js';
 import { tint, planPhotoRows } from './report-kit.js';
 import { sectionsFor, displayValue } from './forms.js';
 import {
-  LINE_TYPES, CODES, COVER_FIELDS, definitions, methodsSentence, pictureNumbers, pictureRef,
+  LINE_TYPES, MARKS, damageStar, CODES, COVER_FIELDS, definitions, methodsSentence, pictureNumbers, pictureRef,
   defectRows, estimateTotals, lineAmount, dotDate, addDays,
 } from './inspection.js';
 
@@ -405,7 +405,20 @@ export function buildInspectionReport(job, assets) {
     arrow(x + 10, y + 14, x + lw - 26, y + 14, t.colour, t.dash);
     doc.text(x + 8, y + legH - 10, t.label, { size: 7, color: modern ? GREY : INK });
   });
-  y += legH + 30;
+  y += legH;
+  // Symbols stamped on the drawing and photos
+  const markH = modern ? 30 : 24;
+  const mw = W / 2;
+  doc.rect(M, y, W, markH, { stroke: C.grid, lineWidth: 0.5 });
+  doc.line(M + mw, y, M + mw, y + markH, { color: C.grid, width: 0.5 });
+  MARKS.forEach((m, i) => {
+    const cx = M + i * mw + 18;
+    const cy = y + markH / 2;
+    if (m.id === 'manhole') doc.rect(cx - 6, cy - 6, 12, 12, { fill: m.colour, stroke: INK, lineWidth: 0.6 });
+    else doc.polygon(damageStar(cx, cy, 9), { fill: m.colour });
+    doc.text(cx + 16, cy + 3, m.label, { size: 7.5, color: modern ? GREY : INK });
+  });
+  y += markH + 30;
 
   section('defects');
   heading('Defect summary', 60);

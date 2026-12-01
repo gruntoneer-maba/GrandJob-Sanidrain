@@ -1,7 +1,7 @@
 // Drawing on a picture, full screen: the site drawing (a Google Maps
 // screenshot with drain lines and manhole labels) and arrows or circles on
 // defect photos. Shapes are kept so a drawing can be changed later.
-import { LINE_TYPES, LABEL_CODES, nextLabel } from './inspection.js';
+import { LINE_TYPES, LABEL_CODES, MARKS, damageStar, nextLabel } from './inspection.js';
 
 const MAX_SIDE = 2400;
 const RED = '#E53935';
@@ -81,6 +81,8 @@ export function drawShapes(ctx, shapes, w, h) {
       ctx.beginPath();
       ctx.ellipse(s.c[0], s.c[1], Math.max(4, s.rx), Math.max(4, s.ry), 0, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (s.t === 'mark') {
+      drawMark(ctx, s, markSize(w, h), lw);
     } else if (s.t === 'label') {
       const box = labelBox(ctx, s, font);
       ctx.fillStyle = '#FFFFFF';
@@ -92,6 +94,28 @@ export function drawShapes(ctx, shapes, w, h) {
       ctx.textBaseline = 'middle';
       ctx.fillText(s.text, box.x + font * 0.35, box.y + box.h / 2 + 1);
     }
+  }
+}
+
+/** Half the width of a manhole square or damage star, in picture pixels. */
+const markSize = (w, h) => Math.max(12, Math.max(w, h) / 70);
+
+function drawMark(ctx, s, r, lw) {
+  const [x, y] = s.at;
+  ctx.lineWidth = Math.max(1.5, lw * 0.6);
+  ctx.strokeStyle = '#111111';
+  if (s.kind === 'manhole') {
+    ctx.fillStyle = MARKS[0].colour;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+  } else {
+    const pts = damageStar(x, y, r * 1.8);
+    ctx.fillStyle = MARKS[1].colour;
+    ctx.beginPath();
+    pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
 }
 
@@ -126,8 +150,8 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
   const list = shapes.map((s) => structuredClone(s));
   const map = mode === 'map';
   const tools = map
-    ? [['crop', 'Crop'], ...LINE_TYPES.map((t) => [t.id, t.label.replace(' line', '')]), ['pen', 'Pen'], ['label', 'Label'], ['move', 'Move']]
-    : [['arrow', 'Arrow'], ['circle', 'Circle'], ['pen', 'Pen'], ['label', 'Label'], ['crop', 'Crop'], ['move', 'Move']];
+    ? [['crop', 'Crop'], ...LINE_TYPES.map((t) => [t.id, t.label.replace(' line', '')]), ['manhole', 'Manhole'], ['damage', 'Damage'], ['pen', 'Pen'], ['label', 'Label'], ['move', 'Move']]
+    : [['arrow', 'Arrow'], ['circle', 'Circle'], ['damage', 'Damage'], ['manhole', 'Manhole'], ['pen', 'Pen'], ['label', 'Label'], ['crop', 'Crop'], ['move', 'Move']];
   let tool = crop ? 'crop' : map ? 'foul' : 'arrow';
   const el = document.createElement('div');
   el.className = 'draw';
@@ -146,7 +170,9 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
     <div class="draw-hint" aria-live="polite"></div>
     <div class="draw-tools" role="toolbar">${tools.map(([id, label]) => {
       const lt = LINE_TYPES.find((t) => t.id === id);
-      return `<button type="button" data-tool="${id}" aria-pressed="${id === tool}">${lt ? `<i style="background:${lt.colour}${lt.dash ? ';background:repeating-linear-gradient(90deg,' + lt.colour + ' 0 6px,transparent 6px 10px)' : ''}"></i>` : ''}${esc(label)}</button>`;
+      const icon = lt ? `<i style="background:${lt.colour}${lt.dash ? ';background:repeating-linear-gradient(90deg,' + lt.colour + ' 0 6px,transparent 6px 10px)' : ''}"></i>`
+        : id === 'manhole' ? '<b class="mk mh" aria-hidden="true"></b>' : id === 'damage' ? '<b class="mk dmg" aria-hidden="true"></b>' : '';
+      return `<button type="button" data-tool="${id}" aria-pressed="${id === tool}">${icon}${esc(label)}</button>`;
     }).join('')}
       <button type="button" data-a="undo">Undo</button><button type="button" data-a="clear">Clear</button></div>`;
   document.body.appendChild(el);
@@ -223,6 +249,8 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
     label: 'Tap where a manhole, gully or junction is to label it. Drag a label to move it, tap it to change it.',
     arrow: 'Drag from where the arrow starts to what it points at.',
     circle: 'Drag over the area to circle it.',
+    manhole: 'Tap where a manhole is to put a red square. Tap a square again to remove it.',
+    damage: 'Tap where the pipe is damaged to put a yellow star. Tap a star again to remove it.',
   };
   const showHint = () => {
     hint.innerHTML = tool === 'crop' && cropRect
@@ -249,6 +277,14 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
       if (s.t !== 'label') continue;
       const b = labelBox(ctx, s, font);
       if (p[0] >= b.x - lw && p[0] <= b.x + b.w + lw && p[1] >= b.y - lw && p[1] <= b.y + b.h + lw) return s;
+    }
+    return null;
+  };
+  const hitMark = (p, kind) => {
+    const r = markSize(base.width, base.height) * 1.6;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const s = list[i];
+      if (s.t === 'mark' && s.kind === kind && Math.hypot(s.at[0] - p[0], s.at[1] - p[1]) <= r) return s;
     }
     return null;
   };
@@ -294,6 +330,7 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
       return;
     }
     if (tool === 'crop') { cropRect = { x1: p[0], y1: p[1], x2: p[0], y2: p[1] }; start = p; showHint(); return; }
+    if (tool === 'manhole' || tool === 'damage') { moving = hitMark(p, tool); start = p; return; }
     start = tool === 'pen' ? p : LINE_TYPES.some((t) => t.id === tool) ? snap(p) : p;
     if (tool === 'pen') draft = { t: 'pen', colour: map ? '#111111' : RED, pts: [p] };
   };
@@ -306,6 +343,10 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
       return;
     }
     if (tool === 'crop') { cropRect.x2 = p[0]; cropRect.y2 = p[1]; redraw(); return; }
+    if (tool === 'manhole' || tool === 'damage') {
+      if (moving && moved) { moving.at = p; redraw(); }
+      return;
+    }
     if (tool === 'pen') draft.pts.push(p);
     else if (tool === 'circle') draft = { t: 'circle', colour: RED, c: [(start[0] + p[0]) / 2, (start[1] + p[1]) / 2], rx: Math.abs(p[0] - start[0]) / 2, ry: Math.abs(p[1] - start[1]) / 2 };
     else draft = { t: 'line', kind: tool === 'arrow' ? 'red' : tool, a: start, b: p };
@@ -324,6 +365,14 @@ export async function openDrawing({ blob, shapes = [], mode = 'map', title = 'Si
       if (target && text === '') list.splice(list.indexOf(target), 1);
       else if (target) target.text = text;
       else list.push({ t: 'label', text, at: was });
+      redraw();
+      return;
+    }
+    if (tool === 'manhole' || tool === 'damage') {
+      const target = moving;
+      moving = null;
+      if (target && !moved) list.splice(list.indexOf(target), 1); // tap on a mark removes it
+      else if (!target && !moved) list.push({ t: 'mark', kind: tool, at: was });
       redraw();
       return;
     }
