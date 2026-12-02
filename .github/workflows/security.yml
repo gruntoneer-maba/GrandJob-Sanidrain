@@ -8,9 +8,7 @@ on:
     - cron: '17 3 * * 1' # every Monday night
 
 permissions:
-  contents: write
-  security-events: write
-  actions: read
+  contents: read
 
 jobs:
   scan:
@@ -214,10 +212,16 @@ jobs:
           curl -sf -X POST -d "hash=$H" -H "Authorization: $KEY" -o "$R/mobsf-report.pdf" http://localhost:8000/api/v1/download_pdf || true
 
       # ---------- Publish
-      - name: Publish the results
+      - name: Package scan results
         if: always()
         run: |
           cd "$R/.." && zip -qr "security-results-${{ github.run_number }}.zip" results
-          gh release create "security-scan-${{ github.run_number }}" "security-results-${{ github.run_number }}.zip" \
-            --prerelease --title "Security scan ${{ github.run_number }}" \
-            --notes "Raw results of every security scanner, for commit ${{ github.sha }}. Not an app release." --target "${{ github.sha }}"
+
+      - name: Upload scan results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: security-results-${{ github.run_number }}
+          path: security-results-${{ github.run_number }}.zip
+          if-no-files-found: warn
+          retention-days: 14
