@@ -3,6 +3,10 @@ name: Security scans
 # Runs every scanner we use and publishes all results as one zip on a
 # pre-release called "security-scan-N" (results are never uploaded anywhere else).
 on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
   workflow_dispatch:
   schedule:
     - cron: '17 3 * * 1' # every Monday night
