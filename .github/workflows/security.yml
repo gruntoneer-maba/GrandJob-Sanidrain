@@ -243,6 +243,10 @@ jobs:
           "$BT/aapt" dump permissions "$APK" > "$R/apk-permissions.txt"
           "$BT/aapt" dump xmltree "$APK" --file AndroidManifest.xml > "$R/apk-manifest.txt" || "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml > "$R/apk-manifest.txt"
           "$BT/apksigner" verify --verbose --print-certs "$APK" > "$R/apk-signature.txt" 2>&1
+          if grep -qi 'CN=Android Debug' "$R/apk-signature.txt"; then
+            echo "::error::Release APK uses the Android debug certificate. Set USE_RELEASE_KEY=true and configure RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_PASSWORD and RELEASE_KEY_ALIAS."
+            exit 1
+          fi
 
       - name: MobSF (full APK security analysis)
         if: always()
