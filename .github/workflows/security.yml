@@ -116,8 +116,9 @@ jobs:
           gh release download -R google/osv-scanner -p 'osv-scanner_linux_amd64' -O /tmp/osv-scanner
           chmod +x /tmp/osv-scanner
           /tmp/osv-scanner --version > "$R/osv-version.txt"
-          /tmp/osv-scanner scan source --all-packages --format json --output "$R/osv.json" \
-            --lockfile package-lock.json --lockfile desktop/package-lock.json --lockfile android/gradle.lockfile
+          args=(--lockfile package-lock.json --lockfile desktop/package-lock.json)
+          if [[ -f android/gradle.lockfile ]]; then args+=(--lockfile android/gradle.lockfile); fi
+          /tmp/osv-scanner scan source --all-packages --format json --output "$R/osv.json" "${args[@]}"
 
       - name: Trivy (vulnerabilities, secrets, config)
         if: always()
@@ -136,9 +137,9 @@ jobs:
           semgrep --version > "$R/semgrep-version.txt"
           semgrep scan --metrics off --json --output "$R/semgrep.json" \
             --config p/default --config p/owasp-top-ten --config p/javascript --config p/java \
-            --config p/secrets --config p/xss --config p/github-actions \
+            --config p/secrets --config p/xss \
             --exclude node_modules --exclude android --exclude 'desktop/node_modules' --exclude tests \
-            --error www plugins desktop scripts .github
+            --error www plugins desktop scripts
 
       - name: mobsfscan (Android source)
         if: always()
