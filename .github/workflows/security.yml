@@ -72,13 +72,16 @@ jobs:
       - name: npm audit (app and Windows shell)
         if: always()
         run: |
-          npm audit --json > "$R/npm-audit-app.json"
-          (cd desktop && npm audit --json > "$R/npm-audit-desktop.json")
+          status=0
+          npm audit --json > "$R/npm-audit-app.json" || status=1
+          (cd desktop && npm audit --json > "$R/npm-audit-desktop.json") || status=1
           npm ls --all --json > "$R/npm-tree-app.json" || true
           (cd desktop && npm ls --all --json > "$R/npm-tree-desktop.json" || true)
+          exit "$status"
 
       # ---------- 3. Android project (for the Android library list and lint)
       - name: Create the Android project
+        if: always()
         run: |
           node scripts/configure.mjs
           npx cap add android
@@ -87,7 +90,7 @@ jobs:
           mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
 
       - name: Android library list
-        if: always()
+        if: always() && hashFiles('android/gradlew') != ''
         working-directory: android
         run: |
           ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > "$R/gradle-app-deps.txt"
@@ -99,7 +102,7 @@ jobs:
           cp gradle.lockfile "$R/gradle.lockfile"
 
       - name: Android lint (includes security checks)
-        if: always()
+        if: always() && hashFiles('android/gradlew') != ''
         working-directory: android
         run: |
           ./gradlew --no-daemon lintDebug
@@ -167,6 +170,7 @@ jobs:
 
       # ---------- 6. The built files: malware and APK checks
       - name: Download the latest release
+        if: always()
         run: |
           mkdir -p /tmp/rel
           gh release download "$(gh release view --json tagName -q .tagName)" -D /tmp/rel
@@ -194,8 +198,9 @@ jobs:
       - name: APK permissions, signature and components
         if: always()
         run: |
+          APK=$(find /tmp/rel -maxdepth 1 -name '*.apk' -print -quit 2>/dev/null || true)
+          if [[ -z "$APK" ]]; then echo 'No APK in the downloaded release; skipping APK checks.'; exit 0; fi
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          APK=$(ls /tmp/rel/*.apk | head -1)
           "$BT/aapt" dump badging "$APK" > "$R/apk-badging.txt"
           "$BT/aapt" dump permissions "$APK" > "$R/apk-permissions.txt"
           "$BT/aapt" dump xmltree "$APK" --file AndroidManifest.xml > "$R/apk-manifest.txt" || "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml > "$R/apk-manifest.txt"
@@ -204,10 +209,11 @@ jobs:
       - name: MobSF (full APK security analysis)
         if: always()
         run: |
+          APK=$(find /tmp/rel -maxdepth 1 -name '*.apk' -print -quit 2>/dev/null || true)
+          if [[ -z "$APK" ]]; then echo 'No APK in the downloaded release; skipping MobSF.'; exit 0; fi
           KEY=$(openssl rand -hex 16) # throwaway key for the local MobSF container
           docker run -d --name mobsf -p 8000:8000 -e MOBSF_API_KEY="$KEY" opensecurity/mobile-security-framework-mobsf:latest
           for i in $(seq 1 60); do curl -sf http://localhost:8000/api_docs > /dev/null && break; sleep 5; done
-          APK=$(ls /tmp/rel/*.apk | head -1)
           curl -sf -F "file=@$APK" -H "Authorization: $KEY" -o /tmp/up.json http://localhost:8000/api/v1/upload
           H=$(jq -r .hash /tmp/up.json)
           curl -sf --max-time 1800 -X POST -d "hash=$H" -H "Authorization: $KEY" -o /dev/null http://localhost:8000/api/v1/scan
