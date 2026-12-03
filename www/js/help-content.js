@@ -957,8 +957,16 @@ export function searchHelp(query) {
 }
 
 // Words match at the start of a word: "app" finds "app password", not "approval".
-const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const has = (text, w) => new RegExp(`(^|[^\\p{L}\\p{N}])${esc(w)}`, 'u').test(text);
+const isWordChar = (ch) => /[\p{L}\p{N}]/u.test(ch);
+const has = (text, word) => {
+  let index = text.indexOf(word);
+  while (index !== -1) {
+    const previous = index === 0 ? '' : [...text.slice(0, index)].at(-1);
+    if (!previous || !isWordChar(previous)) return true;
+    index = text.indexOf(word, index + 1);
+  }
+  return false;
+};
 
 function snippetOf(text, word) {
   if (text.length <= 140) return text;
