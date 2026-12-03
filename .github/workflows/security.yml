@@ -1,15 +1,10 @@
 name: Security scans
 
-# Runs security scanners on pushes, pull requests, manually, and weekly.
+# Runs security scanners when started by hand (Actions tab > Run workflow).
 # Results are uploaded as a 14-day Actions artifact, even when a scanner fails.
 on:
-  push:
-    branches: [main, master]
-  pull_request:
-    branches: [main, master]
+  # Manual only, to save Actions minutes: Actions tab > this workflow > Run workflow.
   workflow_dispatch:
-  schedule:
-    - cron: '17 3 * * 1' # every Monday night
 
 permissions:
   contents: read

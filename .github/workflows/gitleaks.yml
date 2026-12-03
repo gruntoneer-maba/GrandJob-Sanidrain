@@ -1,11 +1,7 @@
 name: Secret Scanning
 
 on:
-  push:
-    branches: [main, master]
-  pull_request:
-  schedule:
-    - cron: "0 4 * * 1"
+  # Manual only, to save Actions minutes: Actions tab > this workflow > Run workflow.
   workflow_dispatch:
 
 permissions:
