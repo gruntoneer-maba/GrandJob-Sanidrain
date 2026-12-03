@@ -1,7 +1,7 @@
 name: Security scans
 
-# Runs every scanner we use and publishes all results as one zip on a
-# pre-release called "security-scan-N" (results are never uploaded anywhere else).
+# Runs security scanners on pushes, pull requests, manually, and weekly.
+# Results are uploaded as a 14-day Actions artifact, even when a scanner fails.
 on:
   push:
     branches: [main, master]
@@ -56,7 +56,7 @@ jobs:
 
       # ---------- 1. Secrets in the code and in every past commit
       - name: Gitleaks (secrets, full git history)
-        continue-on-error: true
+        if: always()
         run: |
           gh release download -R gitleaks/gitleaks -p '*linux_x64.tar.gz' -D /tmp/gl
           tar -xzf /tmp/gl/*.tar.gz -C /tmp/gl
@@ -70,10 +70,10 @@ jobs:
           (cd desktop && npm install --no-audit --no-fund --ignore-scripts)
 
       - name: npm audit (app and Windows shell)
-        continue-on-error: true
+        if: always()
         run: |
-          npm audit --json > "$R/npm-audit-app.json" || true
-          (cd desktop && npm audit --json > "$R/npm-audit-desktop.json" || true)
+          npm audit --json > "$R/npm-audit-app.json"
+          (cd desktop && npm audit --json > "$R/npm-audit-desktop.json")
           npm ls --all --json > "$R/npm-tree-app.json" || true
           (cd desktop && npm ls --all --json > "$R/npm-tree-desktop.json" || true)
 
@@ -87,7 +87,7 @@ jobs:
           mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
 
       - name: Android library list
-        continue-on-error: true
+        if: always()
         working-directory: android
         run: |
           ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > "$R/gradle-app-deps.txt"
@@ -99,35 +99,35 @@ jobs:
           cp gradle.lockfile "$R/gradle.lockfile"
 
       - name: Android lint (includes security checks)
-        continue-on-error: true
+        if: always()
         working-directory: android
         run: |
-          ./gradlew --no-daemon lintDebug -Dlint.abortOnError=false || true
+          ./gradlew --no-daemon lintDebug
           find . -path '*/build/reports/lint-results-debug.*' -exec cp {} "$R/" \; || true
           for f in $(find . -name 'lint-results-debug.xml'); do cp "$f" "$R/lint-$(echo "$f" | cut -d/ -f2).xml"; done
 
       # ---------- 4. Known vulnerabilities in libraries
       - name: OSV-Scanner (npm and Android libraries)
-        continue-on-error: true
+        if: always()
         run: |
           gh release download -R google/osv-scanner -p 'osv-scanner_linux_amd64' -O /tmp/osv-scanner
           chmod +x /tmp/osv-scanner
-          /tmp/osv-scanner --version > "$R/osv-version.txt" || true
+          /tmp/osv-scanner --version > "$R/osv-version.txt"
           /tmp/osv-scanner scan source --all-packages --format json --output "$R/osv.json" \
-            --lockfile package-lock.json --lockfile desktop/package-lock.json --lockfile android/gradle.lockfile || true
+            --lockfile package-lock.json --lockfile desktop/package-lock.json --lockfile android/gradle.lockfile
 
       - name: Trivy (vulnerabilities, secrets, config)
-        continue-on-error: true
+        if: always()
         run: |
           gh release download -R aquasecurity/trivy -p 'trivy_*_Linux-64bit.tar.gz' -D /tmp/trivy
           tar -xzf /tmp/trivy/*.tar.gz -C /tmp/trivy
           /tmp/trivy/trivy --version > "$R/trivy-version.txt"
           /tmp/trivy/trivy fs --scanners vuln,secret,misconfig --format json --output "$R/trivy.json" \
-            --skip-dirs android/app/build --skip-dirs android/build .
+            --skip-dirs android/app/build --skip-dirs android/build --exit-code 1 --severity HIGH,CRITICAL .
 
       # ---------- 5. Code analysis
       - name: Semgrep
-        continue-on-error: true
+        if: always()
         run: |
           pip install --quiet semgrep
           semgrep --version > "$R/semgrep-version.txt"
@@ -135,22 +135,22 @@ jobs:
             --config p/default --config p/owasp-top-ten --config p/javascript --config p/java \
             --config p/secrets --config p/xss --config p/github-actions \
             --exclude node_modules --exclude android --exclude 'desktop/node_modules' --exclude tests \
-            www plugins desktop scripts .github || true
+            --error www plugins desktop scripts .github
 
       - name: mobsfscan (Android source)
-        continue-on-error: true
+        if: always()
         run: |
           pip install --quiet mobsfscan
-          mobsfscan --json -o "$R/mobsfscan.json" plugins android/app/src/main || true
+          mobsfscan --json -o "$R/mobsfscan.json" plugins android/app/src/main
 
       - name: Electronegativity (Electron security)
-        continue-on-error: true
+        if: always()
         run: |
-          npx --yes @doyensec/electronegativity -i desktop -o "$R/electronegativity.csv" -r || true
+          npx --yes @doyensec/electronegativity -i desktop -o "$R/electronegativity.csv" -r
 
       - name: CodeQL init
         uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
-        continue-on-error: true
+        if: always()
         with:
           languages: javascript-typescript, java-kotlin
           build-mode: none
@@ -160,7 +160,7 @@ jobs:
 
       - name: CodeQL analyze
         uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
-        continue-on-error: true
+        if: always()
         with:
           upload: never
           output: results/codeql
@@ -174,35 +174,35 @@ jobs:
           (cd /tmp/rel && sha256sum *) > "$R/release-sha256.txt"
 
       - name: ClamAV (antivirus) on the APK, installer and source
-        continue-on-error: true
+        if: always()
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq clamav clamav-freshclam > /dev/null
           sudo systemctl stop clamav-freshclam || true
           sudo freshclam --quiet || sudo freshclam
           clamscan --version > "$R/clamav-version.txt"
-          clamscan -r --scan-archive=yes --max-filesize=400M --max-scansize=1000M /tmp/rel www plugins desktop/main.js desktop/preload.js desktop/handlers.js > "$R/clamav.txt" || true
+          clamscan -r --scan-archive=yes --max-filesize=400M --max-scansize=1000M /tmp/rel www plugins desktop/main.js desktop/preload.js desktop/handlers.js > "$R/clamav.txt"
           # Unpack the Windows installer and scan every file inside on its own,
           # so any detection can be traced to the exact file.
           sudo apt-get install -y -qq p7zip-full > /dev/null
           mkdir -p /tmp/exe && 7z x -y -o/tmp/exe /tmp/rel/*.exe > /dev/null || true
           for z in $(find /tmp/exe -name '*.7z'); do 7z x -y -o"${z%.7z}" "$z" > /dev/null || true; done
           find /tmp/exe -type f | sed 's#^/tmp/exe/##' | sort > "$R/installer-files.txt"
-          clamscan -r --max-filesize=400M --max-scansize=1000M /tmp/exe > "$R/clamav-installer-unpacked.txt" || true
+          clamscan -r --max-filesize=400M --max-scansize=1000M /tmp/exe > "$R/clamav-installer-unpacked.txt"
           # The plain NSIS installer stub electron-builder uses, for comparison.
           (cd /tmp/exe && find . -maxdepth 2 -type f \( -name '*.dll' -o -name '*.exe' \) -exec sha256sum {} \;) > "$R/installer-binaries-sha256.txt" || true
 
       - name: APK permissions, signature and components
-        continue-on-error: true
+        if: always()
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           APK=$(ls /tmp/rel/*.apk | head -1)
           "$BT/aapt" dump badging "$APK" > "$R/apk-badging.txt"
           "$BT/aapt" dump permissions "$APK" > "$R/apk-permissions.txt"
           "$BT/aapt" dump xmltree "$APK" --file AndroidManifest.xml > "$R/apk-manifest.txt" || "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml > "$R/apk-manifest.txt"
-          "$BT/apksigner" verify --verbose --print-certs "$APK" > "$R/apk-signature.txt" 2>&1 || true
+          "$BT/apksigner" verify --verbose --print-certs "$APK" > "$R/apk-signature.txt" 2>&1
 
       - name: MobSF (full APK security analysis)
-        continue-on-error: true
+        if: always()
         run: |
           KEY=$(openssl rand -hex 16) # throwaway key for the local MobSF container
           docker run -d --name mobsf -p 8000:8000 -e MOBSF_API_KEY="$KEY" opensecurity/mobile-security-framework-mobsf:latest
