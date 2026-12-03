@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   scan:
@@ -64,10 +65,12 @@ jobs:
           /tmp/gl/gitleaks git . --report-format json --report-path "$R/gitleaks.json" --exit-code 0 --redact
 
       # ---------- 2. Install dependencies (lockfiles for the dependency scanners)
-      - name: Install app dependencies
+      - name: Install app dependencies and create lockfiles
         run: |
-          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --ignore-scripts
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           (cd desktop && npm install --no-audit --no-fund --ignore-scripts)
+          (cd desktop && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
 
       - name: npm audit (app and Windows shell)
         if: always()
@@ -142,7 +145,7 @@ jobs:
             --error www plugins desktop scripts
 
       - name: mobsfscan (Android source)
-        if: always()
+        if: always() && hashFiles('android/app/src/main/**') != ''
         run: |
           pip install --quiet mobsfscan
           mobsfscan --json -o "$R/mobsfscan.json" plugins android/app/src/main
@@ -183,7 +186,8 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq clamav clamav-freshclam > /dev/null
           sudo systemctl stop clamav-freshclam || true
-          sudo freshclam --quiet || sudo freshclam
+          printf 'LogFile /var/log/clamav/clamav.log\nLogTime yes\nDatabaseDirectory /var/lib/clamav\nLocalSocket /run/clamav/clamd.ctl\nFixStaleSocket yes\nUser clamav\n' | sudo tee /etc/clamav/clamd.conf > /dev/null
+          sudo freshclam --quiet
           clamscan --version > "$R/clamav-version.txt"
           clamscan -r --scan-archive=yes --max-filesize=400M --max-scansize=1000M /tmp/rel www plugins desktop/main.js desktop/preload.js desktop/handlers.js > "$R/clamav.txt"
           # Unpack the Windows installer and scan every file inside on its own,
