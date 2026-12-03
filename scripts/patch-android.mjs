@@ -52,6 +52,9 @@ if (!mf.includes('android:host="oauth"')) {
 }
 // Other apps can't slip into GrandJob's task (StrandHogg / task hijacking).
 if (!mf.includes('android:taskAffinity')) mf = mf.replace(/<activity(\s)/, '<activity android:taskAffinity=""$1');
+// Capacitor's singleTask launch mode is vulnerable to task-hijacking patterns.
+// singleTop still delivers OAuth deep links when the app is already in the foreground.
+mf = mf.replace(/android:launchMode="singleTask"/g, 'android:launchMode="singleTop"');
 
 // Android 9 or newer: older versions have unfixed security holes and allow the
 // weak v1 APK signature (Janus).
