@@ -22,10 +22,26 @@
     "appId": "com.cybercorvus.grandjob.sanidrain",
     "productName": "GrandJob Sanidrain",
     "copyright": "© Andrei B. A.",
-    "files": ["main.js", "preload.js", "handlers.js", "www/**/*", "package.json"],
-    "directories": { "output": "dist", "buildResources": "build" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "handlers.js",
+      "www/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png"
     },
     "nsis": {
@@ -37,5 +53,8 @@
       "shortcutName": "GrandJob Sanidrain",
       "artifactName": "GrandJob-Sanidrain-Setup-${version}.exe"
     }
+  },
+  "overrides": {
+    "tar": "^8.0.5"
   }
 }
