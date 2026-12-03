@@ -1,7 +1,7 @@
 {
   "name": "grandjob-sanidrain",
   "version": "1.0.0",
-  "description": "GrandJob Sanidrain \u2014 site surveys, job reports and sign-off for Sanidrain drain cleaning and pest control (works offline, data stays on the phone)",
+  "description": "GrandJob Sanidrain — site surveys, job reports and sign-off for Sanidrain drain cleaning and pest control (works offline, data stays on the phone)",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
@@ -27,5 +27,8 @@
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^7.0.0"
+  },
+  "overrides": {
+    "tar": "^8.0.5"
   }
 }
