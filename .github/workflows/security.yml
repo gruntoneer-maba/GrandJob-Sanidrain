@@ -188,10 +188,10 @@ jobs:
           const sem = read('semgrep.json');
           if (sem) {
             lines.push('', '**Semgrep**: ' + (sem.results || []).length + ' findings');
-            for (const f of (sem.results || [])) lines.push('- ' + f.check_id + ' — ' + f.path + ':' + f.start?.line + ' — ' + (f.extra?.severity || 'unknown') + ' — ' + (f.extra?.message || '').replace(/\\s+/g, ' ').slice(0, 500));
+            for (const f of (sem.results || [])) lines.push('- ' + f.check_id + ' — ' + f.path + ':' + f.start?.line + ' — ' + (f.extra?.severity || 'unknown') + ' — ' + (f.extra?.message || '').replace(/\s+/g, ' ').slice(0, 500));
           }
-          fs.writeFileSync(path.join(root, 'finding-summary.md'), lines.join('\\n') + '\\n');
-          console.log(lines.join('\\n'));
+          fs.writeFileSync(path.join(root, 'finding-summary.md'), lines.join('\n') + '\n');
+          console.log(lines.join('\n'));
           NODE
           cat "$R/finding-summary.md" >> "$GITHUB_STEP_SUMMARY"
 
