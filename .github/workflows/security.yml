@@ -121,7 +121,7 @@ jobs:
           /tmp/osv-scanner --version > "$R/osv-version.txt"
           args=(--lockfile package-lock.json --lockfile desktop/package-lock.json)
           if [[ -f android/gradle.lockfile ]]; then args+=(--lockfile android/gradle.lockfile); fi
-          /tmp/osv-scanner scan source --all-packages --format json --output "$R/osv.json" "${args[@]}"
+          /tmp/osv-scanner scan source --all-packages --format json --output-file "$R/osv.json" "${args[@]}"
 
       - name: Trivy (vulnerabilities, secrets, config)
         if: always()
@@ -145,32 +145,65 @@ jobs:
             --error www plugins desktop scripts
 
       - name: mobsfscan (Android source)
-        if: always() && hashFiles('android/app/src/main/**') != ''
+        if: always() && hashFiles('plugins/grandjob-native/android/src/main/**') != ''
         run: |
-          pip install --quiet mobsfscan
-          mobsfscan --json -o "$R/mobsfscan.json" plugins android/app/src/main
+          python -m venv /tmp/mobsfscan-venv
+          /tmp/mobsfscan-venv/bin/pip install --quiet mobsfscan
+          targets=(plugins/grandjob-native/android/src/main)
+          if [[ -d android/app/src/main ]]; then targets+=(android/app/src/main); fi
+          /tmp/mobsfscan-venv/bin/mobsfscan --json -o "$R/mobsfscan.json" "${targets[@]}"
+      
+      - name: Summarize dependency and code findings
+        if: always()
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const root = process.env.R;
+          const read = name => {
+            try { return JSON.parse(fs.readFileSync(path.join(root, name), 'utf8')); }
+            catch { return null; }
+          };
+          const lines = ['## Security scan findings', ''];
+          for (const name of ['npm-audit-app.json', 'npm-audit-desktop.json']) {
+            const data = read(name);
+            if (!data) { lines.push('- ' + name + ': report unavailable'); continue; }
+            const counts = data.metadata?.vulnerabilities || {};
+            lines.push('- **' + name + '**: ' + Object.entries(counts).map(([k,v]) => k + ' ' + v).join(', '));
+            for (const [pkg, item] of Object.entries(data.vulnerabilities || {})) {
+              lines.push('  - ' + pkg + ': ' + item.severity + '; direct=' + item.isDirect + '; fix=' + JSON.stringify(item.fixAvailable));
+              for (const via of (item.via || []).slice(0, 5)) {
+                if (typeof via === 'object') lines.push('    - ' + (via.title || via.name || via.url || JSON.stringify(via)));
+              }
+            }
+          }
+          const osv = read('osv.json');
+          if (osv) {
+            let findings = [];
+            for (const result of (osv.results || [])) for (const pkg of (result.packages || []))
+              for (const vuln of (pkg.vulnerabilities || [])) findings.push({name:pkg.package?.name || pkg.name || 'unknown', id:vuln.id, summary:vuln.summary});
+            lines.push('', '**OSV-Scanner**: ' + findings.length + ' vulnerability records');
+            for (const v of findings.slice(0, 100)) lines.push('- ' + v.name + ' — ' + v.id + (v.summary ? ': ' + v.summary : ''));
+          }
+          const sem = read('semgrep.json');
+          if (sem) {
+            lines.push('', '**Semgrep**: ' + (sem.results || []).length + ' findings');
+            for (const f of (sem.results || [])) lines.push('- ' + f.check_id + ' — ' + f.path + ':' + f.start?.line + ' — ' + (f.extra?.severity || 'unknown') + ' — ' + (f.extra?.message || '').replace(/\\s+/g, ' ').slice(0, 500));
+          }
+          fs.writeFileSync(path.join(root, 'finding-summary.md'), lines.join('\\n') + '\\n');
+          console.log(lines.join('\\n'));
+          NODE
+          cat "$R/finding-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
 
       - name: Electronegativity (Electron security)
         if: always()
         run: |
           npx --yes @doyensec/electronegativity -i desktop -o "$R/electronegativity.csv" -r
 
-      - name: CodeQL init
-        uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
-        if: always()
-        with:
-          languages: javascript-typescript, java-kotlin
-          build-mode: none
-          queries: security-extended
-          config: |
-            paths: [www, plugins, desktop/main.js, desktop/preload.js, desktop/handlers.js, scripts]
-
-      - name: CodeQL analyze
-        uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
-        if: always()
-        with:
-          upload: never
-          output: results/codeql
+      # GitHub code scanning / CodeQL upload is not available for these private
+      # repositories on the current plan. Semgrep and Trivy run locally and their
+      # complete reports are retained in the Actions artifact.
 
       # ---------- 6. The built files: malware and APK checks
       - name: Download the latest release
