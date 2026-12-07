@@ -712,9 +712,44 @@ async function viewSignedJob(job) {
 
 // ---------------------------------------------------------------------------
 
+/** Resolves with the promise's value, or rejects if it takes longer than ms. */
+const within = (promise, ms, what) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} took too long`)), ms)),
+]);
+
+/** Shown instead of a blank screen if the app can't open. */
+function startFailed(err) {
+  if (appEl.children.length && !document.getElementById('startFail')) return;
+  appEl.innerHTML = `<main id="startFail" style="padding:32px 20px;text-align:center">
+    <img src="img/icon.png" alt="" width="72" height="72" style="margin:24px auto 12px;display:block">
+    <h1 style="font-size:20px">GrandJob couldn’t open</h1>
+    <p class="hint">Your surveys and jobs are safe on this device. Tap Try again. If it keeps happening, restart the phone.</p>
+    <p><button class="btn go" id="retryStart">Try again</button></p>
+    <p class="hint" style="font-size:12px;opacity:.7">${String(err?.message || err || '').replace(/[<>&]/g, '')}</p>
+  </main>`;
+  document.getElementById('retryStart').onclick = () => location.reload();
+}
+
 async function start() {
+  // Never leave a white screen: if nothing has been drawn after 12 seconds,
+  // show a message with a Try again button.
+  const watchdog = setTimeout(() => { if (!appEl.children.length) startFailed(new Error('Start-up took too long')); }, 12000);
+  try {
+    await openApp();
+  } catch (err) {
+    console.error(err);
+    startFailed(err);
+  } finally {
+    clearTimeout(watchdog);
+    hideSplash();
+  }
+}
+
+async function openApp() {
   requestPersistentStorage();
-  await ensureBrandLogo();
+  // The logo is only needed for the reports; don't let it hold up opening the app.
+  await within(ensureBrandLogo(), 3000, 'Loading the logo').catch(() => {});
   watchKeyboard();
   // Android can close the app while the camera or gallery is open. Remember the
   // screen so a restart comes back to the same survey, job or receipt.
@@ -739,7 +774,7 @@ async function start() {
   // (not while the camera or gallery is open: redrawing would lose the photo)
   window.matchMedia('(min-width: 900px)').addEventListener('change', () => { if (!pendingCapture()) route(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeAutoBackup(); });
-  await route();
+  await within(route(), 20000, 'Opening the first screen');
   hideSplash();
   startAutoSync();
   listenForReminderTaps();
