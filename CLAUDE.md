@@ -127,6 +127,10 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   `USE_RELEASE_KEY=true`. Working: build log says "Signing with the private release
   key", certificate SHA-1 ends `…79:F3:79:F0`. Changing the key forces every phone
   to uninstall and reinstall.
+- **No signing key is committed.** Releases refuse to build without the private key;
+  pull-request and scan builds make a throwaway key for that run. (The old shared
+  `ci/debug.keystore` was removed on 2026-12-08; it's still in git history, so treat
+  it as public and never use it.)
 - Optional sign-ins: `MS_CLIENT_ID`, `DROPBOX_APP_KEY`.
 - Claude can't write GitHub secrets from its sandbox; give the user values to
   paste. Claude can trigger workflows and read logs with `gh`, but can't download

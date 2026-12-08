@@ -58,7 +58,7 @@ Every push to `main` builds both apps and adds them to **Releases**:
 
 ### Signing key
 
-Until the repository variable `USE_RELEASE_KEY` is `true`, builds are signed with the shared key in `ci/`. For production, add a private release key in the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`, then set `USE_RELEASE_KEY` to `true` (phones reinstall once). Keep an offline copy of the key: without it no update can install over the app.
+Releases are signed only with a private release key: add a private release key in the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`, then set `USE_RELEASE_KEY` to `true` (phones reinstall once). Keep an offline copy of the key: without it no update can install over the app.
 
 ### Sign-in for stock sync and Microsoft email
 
