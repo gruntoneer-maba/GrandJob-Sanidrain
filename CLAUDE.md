@@ -60,6 +60,66 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   Google Play would need API 36 / Capacitor 8; the app is installed from GitHub
   Releases, so that's only needed if it goes on Play.
 
+## How the shared sync works (read before touching sync, HQ or review code)
+
+- **Shared folder** (Google Drive, OneDrive, Dropbox or a local/synced folder,
+  `cloud-places.js`, adapters in `stock-sync.js`): each device writes only its own
+  file, `<deviceId>.gjsync.json`, holding all its records ("events").
+- **Signed records**: every event is signed with the device's own ECDSA key
+  (IndexedDB kv `syncKey`). The first key seen for a device is pinned (kv
+  `syncTrust`); a different key later is refused and shown under Security. Edited or
+  made-up records are refused, so engineers can't tamper with the folder.
+- **HQ-only changes** (`needsHq` in `stock-sync.js`): material and endorse records;
+  stock moves except an engineer's own "used on a job"; requests except
+  requested/cancelled; tool changes beyond check/return; `review` records other than
+  `waiting`. Changes from non-HQ devices are ignored with an alert. Customers,
+  contracts and job summaries can come from any device.
+- **HQ status** comes from the HQ activation code each device puts in its sync file.
+  HQ devices sign an `endorse` record for older records so every device keeps the
+  same history. Sync reads in two passes (learn keys and HQ codes, then check and
+  import), and re-reads all files when a new endorsement arrives.
+- **Shared records** (`db.putShared`, `SHARED` map in `db.js`): tool, customer,
+  contract, jobsum, review. The newest wins. A delete leaves an empty marker.
+- **HQ review** (`review.js`, review part of `stock-service.js`, `views-review.js`):
+  engineers' finished surveys and signed jobs become a signed package,
+  `review-<jobId>-<survey|job>.gjreview.json`, with the record and all its photos,
+  drawings and signatures. HQ imports it (it can't replace a job made on HQ, or
+  another job's photos), edits it, approves or emails it, then overwrites the file
+  with a small `done` marker. Review status is a signed shared `review` record.
+  Review is on only when sync is set up and the folder has an HQ device.
+
+## Activation (more detail)
+
+- Code `SD1.<payload>.<sig>`, payload `{i, n, t, x?, r?:'hq'}`. The Install ID for
+  new installs comes from the device's signing key (`keyInstallId`), so a reinstall
+  needs a new code. Older devices keep their random Install ID and become HQ via
+  Settings → About → **Make this an HQ device** (shows the "HQ ID").
+- One person on several devices: one code per device, same name, HQ ticked.
+- The code maker (`Sanidrain-Activation-Code-Maker.html`, private key encrypted
+  inside) and its password are kept only by the user. Tests swap `licence-key.js`
+  for a test key.
+
+## Database and backups
+
+- IndexedDB, `DB_VERSION = 8` in `db.js` (7 dropped invoicing, 8 added `reviews`).
+  A new store needs a version bump, an upgrade step, an entry in `STORES`, and an
+  entry in `backup.js` (data stores, plus `DEVICE_KV` for per-device settings that
+  must not move to another device). Backups are encrypted.
+
+## Data rules
+
+- Never use, store or commit customer details from the client sample PDFs
+  (hashed-out areas are real customer data). Only layouts and logos were taken.
+- No private keys, passwords or keystores in the repo.
+
+## Code rules learnt the hard way
+
+- One screen loads at a time (`route()` lock in `app.js`, stale check in
+  `ui.render`). After an `await` (sync, save), only redraw or navigate if the user
+  is still on the same screen: capture `location.hash` first and compare.
+- Tapping Sync while a sync runs waits for it, then runs a fresh round.
+- All text into HTML goes through `h()`.
+
 ## Keys and secrets (values are NOT in this repo)
 
 - Android release signing: secrets `RELEASE_KEYSTORE_BASE64`,
@@ -95,7 +155,11 @@ cd tests && python3 e2e_app.py   # full browser flow first (writes the backup th
 python3 e2e_tablet.py; python3 e2e_desktop.py; python3 e2e_stock_sync.py; python3 e2e_help.py
 ```
 
-Tests use `/usr/bin/google-chrome`. Brackets are escaped in PDF text, so search PDFs
+Tests use `/usr/bin/google-chrome`; the server is `tests/serve.mjs` (start it first).
+In the e2e tests, `sync_now` clears the toast before clicking: otherwise an old
+"Synced" message passes the check before the sync has run (this caused flaky stock
+totals). On wide screens there are two `main` panes, so use `body` or ids in checks.
+`e2e_stock_sync.py` covers two devices, HQ rules and the whole review flow. Brackets are escaped in PDF text, so search PDFs
 for text without `(` `)`.
 
 ## Working with the user
