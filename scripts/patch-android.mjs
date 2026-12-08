@@ -58,12 +58,12 @@ if (!mf.includes('android:taskAffinity')) mf = mf.replace(/<activity(\s)/, '<act
 // tap or a sign-in page handing back; that copy can stay on a white screen.
 mf = mf.replace(/android:launchMode="(singleTop|standard)"/g, 'android:launchMode="singleTask"');
 
-// Android 9 or newer: older versions have unfixed security holes and allow the
-// weak v1 APK signature (Janus).
+// Android 10 or newer: older versions have unfixed security holes, allow the
+// weak v1 APK signature (Janus) and are open to StrandHogg 2.0 task hijacking.
 const varsFile = 'android/variables.gradle';
 try {
   let v = readFileSync(varsFile, 'utf8');
-  v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 28');
+  v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 29');
   writeFileSync(varsFile, v);
   console.log('minSdk:', v.match(/minSdkVersion\s*=\s*\d+/)?.[0]);
 } catch { console.log('no variables.gradle'); }

@@ -49,6 +49,8 @@ The app only works on devices activated by Sanidrain. Each install shows an Inst
 
 ## Getting the app
 
+Needs **Android 10 or newer** (or Windows 11).
+
 Every push to `main` builds both apps and adds them to **Releases**:
 
 - **Android:** `GrandJob-Sanidrain-1.0.N.apk`
