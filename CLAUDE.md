@@ -106,6 +106,12 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   entry in `backup.js` (data stores, plus `DEVICE_KV` for per-device settings that
   must not move to another device). Backups are encrypted.
 
+- **Decided 2026-12-08 (by the user): "Company setup only" backups keep the SMTP
+  password, the backup password and the admin PIN hash**, so a new engineer's device
+  works straight away. Don't strip them out. The backup file is encrypted
+  (AES-256-GCM, PBKDF2-SHA256 200k) and the risk (offline guessing of the 6-digit
+  PIN by someone with a backup and its password) is accepted.
+
 ## Data rules
 
 - Never use, store or commit customer details from the client sample PDFs
