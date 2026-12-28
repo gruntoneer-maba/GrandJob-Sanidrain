@@ -99,6 +99,15 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   inside) and its password are kept only by the user. Tests swap `licence-key.js`
   for a test key.
 
+### Licensing-GrandJobSanidrain (`licensing/`)
+
+- Separate Android and Windows app for the licence owner that makes the codes. It has
+  its own app id, workflow (`licensing.yml`) and releases (`licensing-v1.0.N`, never "latest").
+- The private key is never in the repo or the build. The owner imports it on the device
+  (from the code maker HTML, a backup or pasted text) and it's kept encrypted there.
+- If the code format or public key changes in `www/js/licence.js` / `licence-key.js`,
+  change `licensing/www/js/` too. Its tests check codes with GrandJob's own `checkCode`.
+
 ## Database and backups
 
 - IndexedDB, `DB_VERSION = 8` in `db.js` (7 dropped invoicing, 8 added `reviews`).

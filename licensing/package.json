@@ -1,0 +1,25 @@
+{
+  "name": "licensing-grandjobsanidrain",
+  "version": "1.0.0",
+  "description": "Makes activation codes for GrandJob Sanidrain (Android and Windows)",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "author": "Andrei B. A.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@capacitor/share": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^7.0.0"
+  },
+  "overrides": {
+    "tar": "^8.0.5"
+  }
+}

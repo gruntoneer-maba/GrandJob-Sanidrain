@@ -1,0 +1,81 @@
+// All wording, in English and Romanian. {x} marks are filled in by t().
+export const TEXT = {
+  en: {
+    newCode: 'New code', codes: 'Codes', settings: 'Settings', help: 'Help', lock: 'Lock', back: 'Back',
+    setupTitle: 'Add your licensing key', setupIntro: 'This app makes activation codes for GrandJob Sanidrain. It needs your private licensing key once. The key stays on this device, encrypted with a password you choose.',
+    fromMaker: 'Use my Code Maker file', fromMakerHint: 'The file Sanidrain-Activation-Code-Maker.html that you use now.',
+    fromBackup: 'Restore a backup', fromBackupHint: 'A backup file made by this app on another device.',
+    fromKey: 'Paste the private key', fromKeyHint: 'The key itself, as JWK or PEM text.',
+    unlockMaker: 'Unlock your Code Maker', unlockMakerHint: 'Your Code Maker opens below, sealed off from the internet. Enter its password there, as you normally do. If nothing happens after it unlocks, make any code in it.',
+    keyText: 'Private key', next: 'Next', choosePassword: 'Choose a password', keyFound: 'Key found. It matches GrandJob Sanidrain.',
+    passwordHint: 'At least {n} characters. If you forget it, nobody can recover it.', password: 'Password', repeat: 'Repeat the password', saveKey: 'Save the key',
+    backupPassword: 'Password of the backup', restore: 'Restore', unlock: 'Unlock', unlockTitle: 'Enter your password',
+    installId: 'Install ID', installIdHint: 'Paste the ID, or the whole message the engineer sent.', name: 'Name', nameHint: 'The person or the device, such as John Byrne or Van 3.',
+    hq: 'HQ device', hqHint: 'Can approve reports and manage stock. Use the HQ ID shown on that device under Settings → About → Make this an HQ device.',
+    expires: 'Expires on (optional)', expiresHint: 'Leave empty for a code that never expires.', make: 'Make the code',
+    codeFor: 'Code for {name}', codeReady: 'Send this to the engineer. They paste it into GrandJob and tap Activate. It works only on the device with ID {id}.',
+    share: 'Send', copy: 'Copy', copied: 'Copied', another: 'Make another code', issued: 'Made {date}', until: 'expires {date}', noExpiry: 'no expiry',
+    search: 'Search by name or ID', noCodes: 'No codes yet. The codes you make are listed here.', noMatch: 'No codes match.',
+    remove: 'Remove from the list', removeAsk: 'Remove this code from the list? It keeps working on the device it was made for.', cancel: 'Cancel', confirmRemove: 'Remove',
+    language: 'Language', theme: 'Theme', auto: 'Automatic', light: 'Light', dark: 'Dark',
+    backup: 'Backup', backupHint: 'Saves your key and the list of codes in one encrypted file. It opens with your password. Keep a copy off this device.', makeBackup: 'Save a backup',
+    changePassword: 'Change password', currentPassword: 'Current password', newPassword: 'New password', change: 'Change', changed: 'Password changed. Save a new backup: older ones still use the old password.',
+    erase: 'Delete everything from this device', eraseHint: 'Removes the key and the list of codes. Without a backup or your Code Maker file you can’t make codes again. Enter your password to confirm.', eraseBtn: 'Delete everything',
+    about: 'About', version: 'Version {v}', aboutLine: 'Makes activation codes for GrandJob Sanidrain. Works offline. Nothing leaves this device unless you share it.',
+    credit: 'Made by {author} for {client}', rights: '© {year} {author} All rights reserved.', oss: 'Built with Capacitor (MIT) and Electron (MIT).',
+    e_id: 'That isn’t an Install ID. It has 10 letters and numbers, such as AB1CD-EFG2H.', e_name: 'Enter a name.', e_expiry: 'Choose today or a later date.',
+    e_notkey: 'No private key found in that text.', e_wrongkey: 'This key doesn’t match GrandJob Sanidrain, so its codes wouldn’t work.',
+    e_password: 'Wrong password.', e_short: 'Use at least {n} characters.', e_match: 'The two passwords are different.', e_file: 'This isn’t a backup from this app.', e_html: 'Choose your Code Maker file. Its name ends in .html.', e_other: 'Something went wrong. Try again.',
+    helpText: [
+      ['Make a code', 'Ask the engineer to open GrandJob and tap Send ID. Paste their message into Install ID, enter their name and tap Make the code. Send the code back. They paste it and tap Activate.'],
+      ['HQ devices', 'Tick HQ device only for people in the office. On a device that already uses GrandJob, open Settings → About → Make this an HQ device and use the ID shown there. Someone with a phone and a PC needs one code for each, with the same name.'],
+      ['Reinstalled or new phone', 'A new installation usually gets a new Install ID, so it needs a new code.'],
+      ['Stopping a code', 'GrandJob works offline, so a code can’t be cancelled once it’s used. If you may need to end access, set an expiry date when you make it.'],
+      ['Using a phone and a PC', 'Save a backup on one and restore it on the other. After that each keeps its own list of codes.'],
+      ['Keep the key safe', 'Anyone with your key and password can activate GrandJob. Don’t share the backup file. The app locks after 5 minutes without use.'],
+    ],
+  },
+  ro: {
+    newCode: 'Cod nou', codes: 'Coduri', settings: 'Setări', help: 'Ajutor', lock: 'Blochează', back: 'Înapoi',
+    setupTitle: 'Adaugă cheia de licențiere', setupIntro: 'Această aplicație creează coduri de activare pentru GrandJob Sanidrain. Are nevoie o singură dată de cheia ta privată. Cheia rămâne pe acest dispozitiv, criptată cu o parolă aleasă de tine.',
+    fromMaker: 'Folosește fișierul Code Maker', fromMakerHint: 'Fișierul Sanidrain-Activation-Code-Maker.html pe care îl folosești acum.',
+    fromBackup: 'Restaurează o copie de rezervă', fromBackupHint: 'Un fișier creat de această aplicație pe alt dispozitiv.',
+    fromKey: 'Lipește cheia privată', fromKeyHint: 'Cheia propriu-zisă, ca text JWK sau PEM.',
+    unlockMaker: 'Deblochează Code Maker', unlockMakerHint: 'Code Maker se deschide mai jos, izolat de internet. Introdu parola lui acolo, ca de obicei. Dacă nu se întâmplă nimic după deblocare, creează orice cod în el.',
+    keyText: 'Cheia privată', next: 'Continuă', choosePassword: 'Alege o parolă', keyFound: 'Cheia a fost găsită. Se potrivește cu GrandJob Sanidrain.',
+    passwordHint: 'Cel puțin {n} caractere. Dacă o uiți, nimeni nu o poate recupera.', password: 'Parola', repeat: 'Repetă parola', saveKey: 'Salvează cheia',
+    backupPassword: 'Parola copiei de rezervă', restore: 'Restaurează', unlock: 'Deblochează', unlockTitle: 'Introdu parola',
+    installId: 'ID de instalare', installIdHint: 'Lipește ID-ul sau tot mesajul trimis de tehnician.', name: 'Nume', nameHint: 'Persoana sau dispozitivul, de exemplu John Byrne sau Van 3.',
+    hq: 'Dispozitiv HQ', hqHint: 'Poate aproba rapoarte și gestiona stocul. Folosește HQ ID, afișat pe acel dispozitiv la Settings → About → Make this an HQ device.',
+    expires: 'Expiră la (opțional)', expiresHint: 'Lasă gol pentru un cod care nu expiră.', make: 'Creează codul',
+    codeFor: 'Cod pentru {name}', codeReady: 'Trimite-l tehnicianului. Îl lipește în GrandJob și apasă Activate. Funcționează doar pe dispozitivul cu ID-ul {id}.',
+    share: 'Trimite', copy: 'Copiază', copied: 'Copiat', another: 'Creează alt cod', issued: 'Creat {date}', until: 'expiră {date}', noExpiry: 'fără expirare',
+    search: 'Caută după nume sau ID', noCodes: 'Niciun cod încă. Codurile create apar aici.', noMatch: 'Niciun cod găsit.',
+    remove: 'Scoate din listă', removeAsk: 'Scoți acest cod din listă? El funcționează în continuare pe dispozitivul pentru care a fost creat.', cancel: 'Anulează', confirmRemove: 'Scoate',
+    language: 'Limba', theme: 'Tema', auto: 'Automată', light: 'Luminoasă', dark: 'Întunecată',
+    backup: 'Copie de rezervă', backupHint: 'Salvează cheia și lista de coduri într-un singur fișier criptat. Se deschide cu parola ta. Păstrează o copie în afara acestui dispozitiv.', makeBackup: 'Salvează o copie',
+    changePassword: 'Schimbă parola', currentPassword: 'Parola actuală', newPassword: 'Parola nouă', change: 'Schimbă', changed: 'Parola a fost schimbată. Salvează o copie nouă: cele vechi folosesc tot parola veche.',
+    erase: 'Șterge tot de pe acest dispozitiv', eraseHint: 'Șterge cheia și lista de coduri. Fără o copie de rezervă sau fișierul Code Maker nu mai poți crea coduri. Introdu parola pentru confirmare.', eraseBtn: 'Șterge tot',
+    about: 'Despre', version: 'Versiunea {v}', aboutLine: 'Creează coduri de activare pentru GrandJob Sanidrain. Funcționează offline. Nimic nu părăsește dispozitivul decât dacă trimiți tu.',
+    credit: 'Creat de {author} pentru {client}', rights: '© {year} {author} Toate drepturile rezervate.', oss: 'Construit cu Capacitor (MIT) și Electron (MIT).',
+    e_id: 'Acesta nu este un ID de instalare. Are 10 litere și cifre, de exemplu AB1CD-EFG2H.', e_name: 'Introdu un nume.', e_expiry: 'Alege data de azi sau una ulterioară.',
+    e_notkey: 'Nu există o cheie privată în acest text.', e_wrongkey: 'Această cheie nu se potrivește cu GrandJob Sanidrain, deci codurile nu ar funcționa.',
+    e_password: 'Parolă greșită.', e_short: 'Folosește cel puțin {n} caractere.', e_match: 'Cele două parole sunt diferite.', e_file: 'Aceasta nu este o copie de rezervă a aplicației.', e_html: 'Alege fișierul Code Maker. Numele lui se termină în .html.', e_other: 'Ceva nu a mers. Încearcă din nou.',
+    helpText: [
+      ['Crearea unui cod', 'Roagă tehnicianul să deschidă GrandJob și să apese Send ID. Lipește mesajul la ID de instalare, scrie numele și apasă Creează codul. Trimite codul înapoi. Tehnicianul îl lipește și apasă Activate.'],
+      ['Dispozitive HQ', 'Bifează Dispozitiv HQ doar pentru cei de la birou. Pe un dispozitiv care folosește deja GrandJob, deschide Settings → About → Make this an HQ device și folosește ID-ul afișat acolo. Cine are telefon și PC are nevoie de câte un cod pentru fiecare, cu același nume.'],
+      ['Reinstalare sau telefon nou', 'O instalare nouă primește de obicei un ID nou, deci are nevoie de un cod nou.'],
+      ['Oprirea unui cod', 'GrandJob funcționează offline, deci un cod folosit nu mai poate fi anulat. Dacă vrei să poți opri accesul, pune o dată de expirare când îl creezi.'],
+      ['Telefon și PC', 'Salvează o copie de rezervă pe unul și restaureaz-o pe celălalt. După aceea fiecare are propria listă de coduri.'],
+      ['Păstrează cheia în siguranță', 'Oricine are cheia și parola ta poate activa GrandJob. Nu trimite nimănui fișierul de rezervă. Aplicația se blochează după 5 minute fără utilizare.'],
+    ],
+  },
+};
+
+let lang = 'en';
+export const setLang = (l) => { lang = TEXT[l] ? l : 'en'; };
+export const getLang = () => lang;
+export const t = (key, vars = {}) => {
+  const s = TEXT[lang][key] ?? TEXT.en[key] ?? key;
+  return typeof s === 'string' ? s.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m) : s;
+};
