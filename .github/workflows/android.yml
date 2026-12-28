@@ -3,8 +3,9 @@ name: Build Android APK and Windows installer
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'licensing/**', '.github/workflows/licensing.yml']
   pull_request: # checks only: tests and builds run, nothing is released
+    paths-ignore: ['**.md', 'licensing/**', '.github/workflows/licensing.yml']
   workflow_dispatch:
 
 permissions:

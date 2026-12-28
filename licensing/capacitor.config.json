@@ -1,0 +1,10 @@
+{
+  "appId": "com.cybercorvus.grandjob.sanidrain.licensing",
+  "appName": "Licensing-GrandJobSanidrain",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "adjustMarginsForEdgeToEdge": "disable",
+    "webContentsDebuggingEnabled": false
+  }
+}

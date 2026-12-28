@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Runs the owner's existing "Activation Code Maker" page in a sealed frame: no
+     network, no access to this app's data. When the owner unlocks it with its own
+     password, the private key it loads is handed to the app (and nowhere else). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<script>
+(function () {
+  var subtle = crypto.subtle;
+  var realImport = subtle.importKey.bind(subtle);
+  var realUnwrap = subtle.unwrapKey.bind(subtle);
+  var realExport = subtle.exportKey.bind(subtle);
+  var app = window.parent;
+  var send = function (key) { app.postMessage({ licensingKey: key }, '*'); };
+
+  subtle.importKey = function (format, data) {
+    var args = arguments;
+    return realImport.apply(null, args).then(function (key) {
+      if (key.type === 'private') send(format === 'jwk' ? { d: data.d, x: data.x, y: data.y } : new Uint8Array(ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data.slice(0)));
+      return key;
+    });
+  };
+  subtle.unwrapKey = function () {
+    var args = [].slice.call(arguments);
+    return realUnwrap.apply(null, args).then(function (key) {
+      if (key.type !== 'private') return key;
+      var again = args.slice(); again[5] = true;
+      return realUnwrap.apply(null, again).then(function (k) { return realExport('jwk', k); })
+        .then(function (j) { send({ d: j.d, x: j.x, y: j.y }); return key; });
+    });
+  };
+
+  // Storage is blocked in a sealed frame; give the page an empty one so it still starts.
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    var m = {};
+    var s = {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; },
+      setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; },
+      clear: function () { m = {}; }, key: function (i) { return Object.keys(m)[i] || null; },
+      get length() { return Object.keys(m).length; },
+    };
+    Object.defineProperty(window, name, { value: s, configurable: true });
+  });
+
+  window.addEventListener('message', function load(e) {
+    if (e.source !== app || !e.data || typeof e.data.licensingPage !== 'string') return;
+    window.removeEventListener('message', load);
+    document.open(); document.write(e.data.licensingPage); document.close();
+  });
+  app.postMessage({ licensingReady: true }, '*');
+}());
+</script>

@@ -1,0 +1,38 @@
+{
+  "name": "licensing-grandjobsanidrain-desktop",
+  "productName": "Licensing-GrandJobSanidrain",
+  "version": "1.0.0",
+  "description": "Licensing-GrandJobSanidrain for Windows",
+  "author": "Andrei B. A.",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.1"
+  },
+  "build": {
+    "appId": "com.cybercorvus.grandjob.sanidrain.licensing",
+    "productName": "Licensing-GrandJobSanidrain",
+    "copyright": "© Andrei B. A.",
+    "files": ["main.js", "www/**/*", "package.json"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Licensing-GrandJobSanidrain",
+      "artifactName": "Licensing-GrandJobSanidrain-Setup-${version}.exe"
+    }
+  },
+  "overrides": {
+    "tar": "^8.0.5"
+  }
+}

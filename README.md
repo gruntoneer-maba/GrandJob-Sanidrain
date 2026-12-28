@@ -41,6 +41,8 @@ It is a separate app from GrandJob (`com.cybercorvus.grandjob.sanidrain`), so bo
 
 The app only works on devices activated by Sanidrain. Each install shows an Install ID; an admin turns it into an activation code with the private code-maker tool (kept outside this repository) and the engineer pastes it in. The app holds only the public key (`www/js/licence-key.js`), so codes can't be made from the app or this repository. The company name, website and logo are locked to Sanidrain.
 
+The owner makes codes with **Licensing-GrandJobSanidrain** (Android and Windows), see [licensing/README.md](licensing/README.md).
+
 ## Still needed
 
 - **VAT number, company registration number and Eircode:** sanidrain.ie doesn't list them. Add them in the setup wizard or Settings → Company details.
