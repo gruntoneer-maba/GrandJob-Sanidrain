@@ -79,7 +79,7 @@ export function reminderPlan(contracts, { now = new Date(), engineerId = '', day
     const at = parse(c.nextDue);
     at.setHours(hour, 0, 0, 0);
     if (at > until) continue;
-    out.push({ id: reminderId(c.id), contractId: c.id, at: at < now ? null : at, title: `Repeat visit due: ${c.name}`, body: [c.customerName, String(c.siteAddress || '').split('\n')[0]].filter(Boolean).join(', ') });
+    out.push({ id: reminderId(c.id), contractId: c.id, at: at < now ? null : at, title: `${c.oneOff ? 'Job from HQ today' : 'Repeat visit due'}: ${c.name}`, body: [c.customerName, String(c.siteAddress || '').split('\n')[0]].filter(Boolean).join(', ') });
   }
   return out;
 }

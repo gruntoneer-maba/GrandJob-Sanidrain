@@ -84,7 +84,7 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   made-up records are refused, so engineers can't tamper with the folder.
 - **HQ-only changes** (`needsHq` in `stock-sync.js`): material and endorse records;
   stock moves except an engineer's own "used on a job"; requests except
-  requested/cancelled; tool changes beyond check/return; `review` records other than
+  requested/cancelled; assigned jobs; tool changes beyond check/return; `review` records other than
   `waiting`. Changes from non-HQ devices are ignored with an alert. Customers,
   contracts and job summaries can come from any device.
 - **HQ status** comes from the HQ activation code each device puts in its sync file.
@@ -114,6 +114,14 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
     passes it on in its own `<deviceId>.gjreviewkeys.json`. Don't rewrite someone else's report
     to add a reader: that could overwrite a newer one.
   - Still readable in the folder: the sync files (customers, job summaries, stock, tools).
+
+- **Assigned jobs** (`assign.js`, `views-assign.js`): one-off jobs from HQ are `contract`
+  records with `oneOff: true`, so older versions take them in and show them as a repeat visit
+  (`every: 120 months`). Don't give them their own event type: older versions would report
+  "damaged changes". Engineers never write to the record. Progress comes from `jobsums` by
+  `contractId`, and an HQ device marks it done when the signed summary arrives.
+  `instructions` is separate from `notes` because `notes` is printed on the customer's report.
+  Anything listing repeat visits must filter with `repeatVisits()`.
 
 - **Deactivating a device** (`device-lock.js`, `views-lock.js`, lock part of
   `stock-service.js`): an HQ device signs an off/on record, kept in kv `deviceLocks` and

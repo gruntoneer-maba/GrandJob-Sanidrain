@@ -297,6 +297,7 @@ A device is **HQ** when it was activated with an **HQ activation code**. Those c
 - approve or reject van requests
 - add, move or count **warehouse** stock, and change the **materials list**
 - add tools, **book tools out** to engineers, change tool details or retire a tool
+- **assign one-off jobs** to engineers. See [[assign|Assigned jobs]]
 - see the **HQ dashboard**
 
 Once one HQ device exists in the shared stock folder, every device accepts those changes **only from HQ devices**. This holds even if someone else knows the admin PIN. Any such change from another device is ignored and listed under **Security**. Engineers' devices also stop showing those screens.
@@ -353,11 +354,11 @@ Reports are **encrypted** before they leave the engineer's phone. Only HQ device
 
 **Settings → HQ dashboard** (or the **HQ** button on the home screen of an HQ device) shows on one screen:
 
-- **Tiles:** signed today, in progress, repeat visits due, reports for review, van requests waiting, low stock, tools to check and security warnings. Tap one to go there.
+- **Tiles:** signed today, in progress, repeat visits due, assigned jobs not started, reports for review, van requests waiting, low stock, tools to check and security warnings. Tap one to go there.
 - **Today:** every engineer's surveys and jobs signed or started today, with the value.
 - **Last 14 days:** jobs signed per day, and a table per engineer.
 - **In progress:** open surveys and jobs, oldest first.
-- **Repeat visits**, **stock**, **tools** and the **devices** in the shared folder.
+- **Assigned jobs**, **repeat visits**, **stock**, **tools** and the **devices** in the shared folder.
 
 It needs stock sync on to see other engineers' work. Each device shares a one-line summary of each job: reference, customer, first line of the site address, engineer, status and value. Photos and reports stay on the device. On a PC the dashboard spreads into columns, and on a phone it's one column.
 `,
@@ -378,6 +379,37 @@ Customers are saved **automatically** when a survey or job is signed: their name
 A job is matched to a saved customer by email, then phone, then name and site. Saved details are never overwritten by a job, only filled in where missing.
 
 With stock sync on, the customer list is shared with every device. **Delete this customer** removes them on every device, but their jobs and reports are kept.
+`,
+  },
+  {
+    id: 'assign',
+    group: 'use',
+    title: 'Assigned jobs',
+    summary: 'HQ gives an engineer a one-off job, and it appears on their phone with a reminder.',
+    body: `
+For one-off jobs. For work that comes round regularly, set up [[visits|repeat visits]] instead.
+
+## At HQ: assign a job
+
+Open **Settings → Assigned jobs → Assign a job**, or tap **Assign a job** on the HQ dashboard:
+
+1. Choose the customer and the site. For someone new, choose **New customer** and type their name and address. They're saved to the customer list.
+2. Say what the job is, such as **Blocked drain in the yard**.
+3. Choose the **engineer** and the **date**.
+4. Add **instructions**, such as the arrival time, where the keys are or who to ask for. Only engineers and HQ see them: they're never on the customer's report.
+5. Choose whether it starts with **a site survey** or **the job report**, then tap **Assign this job**.
+
+**Assigned jobs** then shows each one as not started, started or done. Open one to change it, give it to another engineer or **cancel** it. Once an HQ device exists, only HQ devices can assign, change or cancel jobs.
+
+## On the engineer's phone
+
+- The job appears at the top of the home screen, under **Assigned to** and the engineer's name.
+- Tap it for the address, phone number, map and instructions. Tap **Start** and the survey or job opens already filled in, with HQ's instructions at the top.
+- A **notification** appears at 8 am on the day, once the job has reached the phone.
+
+> The job arrives when the phone syncs: when GrandJob Sanidrain is opened, and every 5 minutes while it's open. A phone where the app stays closed doesn't get new jobs, so ring the engineer about anything urgent.
+
+The engineer's name on the phone (**Settings → Engineer using this device**) must be the one HQ chose. Phones on a version from before this feature show the job under **Repeat visits**, without the instructions. Update them first.
 `,
   },
   {
@@ -708,7 +740,7 @@ Sanidrain Environmental A to Z Ltd is the **controller** of its own customers' p
 - **On the device:** in the app's private storage. Android's own device backup is switched off for the app, so data isn't copied to Google that way.
 - **Backups:** encrypted with your backup password (AES-256) before they leave the device, wherever they go.
 - **Report and survey PDFs:** **not** encrypted. They go only where you send them: by email, **Share**, **Save PDF to…**, or a folder in **Cloud storage**.
-- **Stock sync files** hold stock, tools, repeat visits and the **customer list** (names, contact details and sites), plus a one-line summary of each job. They are signed but **not** encrypted, so keep the shared folder to staff only.
+- **Stock sync files** hold stock, tools, repeat visits, assigned jobs (with HQ's instructions) and the **customer list** (names, contact details and sites), plus a one-line summary of each job. They are signed but **not** encrypted, so keep the shared folder to staff only.
 - **Reports waiting for HQ review:** encrypted in the shared folder. Only HQ devices can open them.
 - **Sign-ins** (Google, Microsoft, Dropbox) are kept on the device and used only to reach the account you chose.
 
