@@ -1,5 +1,5 @@
 """Tablet layout test (landscape 1280x800). Needs tests/out/e2e.gjbackup from e2e_app.py."""
-import os, sys
+import time, os, sys
 from playwright.sync_api import sync_playwright, expect
 from licence_helper import use_test_key, activate
 
@@ -86,7 +86,7 @@ with sync_playwright() as p:
     page.click('[data-tab=sent]')
     page.click('[data-view]')
     page.locator('#paneList .xrow').first.click()
-    expect(page.locator('#paneDetail .xref')).to_contain_text('EXP-SM-26-000')
+    expect(page.locator('#paneDetail .xref')).to_contain_text(f'EXP-SM-{time.strftime("%y")}-000')
     expect(page.locator('#paneList .xrow.sel')).to_have_count(1)
     shot(page, '35-tablet-expenses')
 

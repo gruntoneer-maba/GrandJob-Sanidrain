@@ -4,7 +4,7 @@
 import { db } from './db.js';
 import { settings } from './settings.js';
 import { formatDateTime } from './report.js';
-import { syncSoon } from './stock-service.js';
+import { syncSoon, thisDeviceLock } from './stock-service.js';
 import { helpButton } from './views-help.js';
 import { allClients, getClient } from './clients.js';
 import { fillFromCustomer } from './customers.js';
@@ -171,11 +171,12 @@ export async function scheduleReminders({ ask: askPermission = false } = {}) {
   try {
     const [contracts, current, prefs] = await Promise.all([db.all('contracts'), settings.currentEngineer(), db.get('visitReminders')]);
     if (prefs?.off) return { scheduled: 0 };
-    const plan = reminderPlan(contracts, { engineerId: current?.id || '' });
+    const locked = await thisDeviceLock(); // deactivated by HQ: no customer names in notifications
+    const plan = locked ? [] : reminderPlan(contracts, { engineerId: current?.id || '' });
     const ln = LN();
     if (ln) {
       let perm = await ln.checkPermissions();
-      if (perm.display !== 'granted' && askPermission) perm = await ln.requestPermissions();
+      if (perm.display !== 'granted' && askPermission && !locked) perm = await ln.requestPermissions();
       if (perm.display !== 'granted') return { scheduled: 0, blocked: true };
       const pending = (await ln.getPending()).notifications || [];
       const ours = pending.filter((n) => n.extra?.gjVisit);

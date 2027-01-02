@@ -88,6 +88,14 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   with a small `done` marker. Review status is a signed shared `review` record.
   Review is on only when sync is set up and the folder has an HQ device.
 
+- **Deactivating a device** (`device-lock.js`, `views-lock.js`, lock part of
+  `stock-service.js`): an HQ device signs an off/on record, kept in kv `deviceLocks` and
+  in each sync file's `deviceLocks` list (not in `events`, so older versions don't report
+  damaged changes). Every device passes them on. Only HQ-signed records count, the newest
+  wins, and a device can't switch itself on. A deactivated device still sends its last
+  work, imports nothing, shows only the "Device deactivated" screen, and puts a signed
+  `lockAck` in its file so HQ sees "Locked". Data is never erased.
+
 ## Activation (more detail)
 
 - Code `SD1.<payload>.<sig>`, payload `{i, n, t, x?, r?:'hq'}`. The Install ID for
@@ -138,6 +146,8 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   `ui.render`). After an `await` (sync, save), only redraw or navigate if the user
   is still on the same screen: capture `location.hash` first and compare.
 - Tapping Sync while a sync runs waits for it, then runs a fresh round.
+- A screen that goes stale while loading isn't drawn, so wiring its buttons can throw.
+  `route()` ignores that error and loads the newest screen. Keep that `catch`.
 - All text into HTML goes through `h()`.
 
 ## Keys and secrets (values are NOT in this repo)

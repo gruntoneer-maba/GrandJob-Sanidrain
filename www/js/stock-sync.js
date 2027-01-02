@@ -5,6 +5,7 @@
 // every change it has made (stock moves, catalogue edits, van requests).
 // It never edits anyone else's file, so nothing can clash. Syncing = write
 // my file, read everybody else's, add in any changes not seen before.
+import { cleanLocks, lockedDevices } from './device-lock.js';
 
 export const FILE_SUFFIX = '.gjsync.json';
 export const FORMAT = 1;
@@ -178,7 +179,11 @@ export function needsHq(e, prev = null) {
  *         myHq?: {name}                        set when this device is an HQ device
  *         checkLicence?(code, jwk) → {name}|null  is that an HQ code for that key?
  *         current?(type, id)                   the saved version of a tool (to see what an edit changed)
- *         endorsed?() → Set                    older records HQ has vouched for}
+ *         endorsed?() → Set                    older records HQ has vouched for
+ *         locks?: {merge(records) → all}       devices HQ has switched off (see device-lock.js)}
+ *
+ * A device that HQ has switched off still sends its own last work, but takes
+ * nothing in until HQ switches it on again.
  */
 export async function syncOnce(adapter, store) {
   const own = `${store.deviceId}${FILE_SUFFIX}`;
@@ -186,7 +191,10 @@ export async function syncOnce(adapter, store) {
   const others = files.filter((f) => f.name !== own);
 
   // 1. Read every other device's file that changed since last time.
-  const seen = { ...(await store.seen.get()) };
+  let seen = { ...(await store.seen.get()) };
+  // First round after the update that added deactivation: read every file once more,
+  // in case an older version skipped over a deactivation in a file that hasn't changed.
+  if (store.locks && !seen['#locks']) seen = { '#locks': '1' };
   const trust = { ...((await store.trust?.get()) || {}) };
   if (store.key) trust[store.deviceId] = { ...trust[store.deviceId], jwk: store.key.publicJwk, name: store.deviceName || trust[store.deviceId]?.name || '', self: true };
   if (store.key && store.myHq) trust[store.deviceId] = { ...trust[store.deviceId], hq: store.myHq, licence: store.licenceCode };
@@ -233,6 +241,14 @@ export async function syncOnce(adapter, store) {
           if (hq) trust[id] = { ...trust[id], hq, licence: code };
         }
       }
+      // Has that device locked itself, as HQ asked? (Signed, so it can't be faked by hand.)
+      if (store.locks) {
+        const t = trust[fileDevice];
+        t.canLock = Array.isArray(doc.deviceLocks);
+        const ack = doc.lockAck;
+        if (obj(ack) && ack.type === 'lockack' && ack.deviceId === fileDevice && obj(ack.data) && str(ack.data.lock, 40) && t.jwk && (await verifyEvent(ack, t.jwk))) t.lockAck = ack.data.lock;
+        else delete t.lockAck;
+      }
       const { events, dropped } = cleanEvents(doc.events);
       if (dropped) problems.push(`${f.name}: ${dropped} damaged change${dropped === 1 ? '' : 's'} skipped`);
       docs.push({ f, doc, fileDevice, who, events });
@@ -243,6 +259,23 @@ export async function syncOnce(adapter, store) {
   const changed = others.filter((f) => !(seen[f.name] && seen[f.name] === f.modified));
   for (const f of changed) await readFile(f);
 
+  // Devices HQ has switched off or on. Only records signed by a real HQ device count.
+  let locks = [];
+  let lock = null;
+  if (store.locks) {
+    const good = [];
+    for (const { doc } of docs) {
+      for (const r of cleanLocks(doc.deviceLocks)) {
+        const t = trust[r.deviceId];
+        if (!t?.jwk || !(await verifyEvent(r, t.jwk))) continue;
+        if (t.hq) good.push(r);
+        else alerts.push(`${t.name || 'A device'} tried to deactivate or reactivate a device, but it isn’t an HQ device. It was ignored.`);
+      }
+    }
+    locks = await store.locks.merge(good);
+    lock = lockedDevices(locks).get(store.deviceId) || null;
+  }
+
   // HQ's endorsements of older records. If new ones arrived, read every file
   // again, so records refused before are looked at once more.
   let newEndorsement = false;
@@ -252,11 +285,11 @@ export async function syncOnce(adapter, store) {
       for (const id of e.data.ids) if (!endorsed.has(id)) { endorsed.add(id); newEndorsement = true; }
     }
   }
-  if (newEndorsement) for (const f of others) if (!changed.includes(f)) await readFile(f);
+  if (newEndorsement && !lock) for (const f of others) if (!changed.includes(f)) await readFile(f);
 
   // Pass 2: check every record, then take in the good ones.
   const hqMode = Object.values(trust).some((t) => t.hq);
-  for (const { f, fileDevice, who, events } of docs) {
+  for (const { f, fileDevice, who, events } of lock ? [] : docs) { // switched off: take nothing in
     try {
       const check = await checkRecords(events, trust, known);
       if (hqMode) {
@@ -308,18 +341,24 @@ export async function syncOnce(adapter, store) {
     }));
     if (fresh.length && store.saveSigs) await store.saveSigs(fresh);
     for (const e of events) if (e.deviceId !== store.deviceId && trust[e.deviceId]?.jwk) keys[e.deviceId] = trust[e.deviceId].jwk;
+    // Whoever reads a deactivation must be able to check the HQ device that signed it.
+    for (const r of locks) if (r.deviceId !== store.deviceId && trust[r.deviceId]?.jwk) keys[r.deviceId] = trust[r.deviceId].jwk;
   }
   const licences = {};
   for (const id of Object.keys(keys)) if (trust[id]?.licence) licences[id] = trust[id].licence;
+  const lockAck = lock && store.key
+    ? await signEvent({ type: 'lockack', deviceId: store.deviceId, at: new Date().toISOString(), data: { lock: lock.at } }, store.key.privateKey) : null;
   await adapter.write(own, JSON.stringify({
     format: FORMAT, app: APP, deviceId: store.deviceId, deviceName: store.deviceName || '',
     ...(store.key ? { deviceKey: store.key.publicJwk, keys } : {}),
     ...(store.licenceCode ? { licence: store.licenceCode, licences } : {}),
+    ...(store.locks ? { deviceLocks: locks } : {}),
+    ...(lockAck ? { lockAck } : {}),
     updatedAt: new Date().toISOString(), events,
   }));
 
   if (store.after) await store.after(imported);
-  return { published: events.length, imported, devices: others.length + 1, problems, alerts };
+  return { published: events.length, imported, devices: others.length + 1, problems, alerts, locked: !!lock };
 }
 
 // ---------------------------------------------------------------------------

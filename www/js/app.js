@@ -6,7 +6,7 @@ import { pickCustomer, saveCustomerFromJob, viewCustomers, viewCustomer } from '
 import { viewVisits, viewContract, visitSigned, scheduleReminders, listenForReminderTaps } from './views-visits.js';
 import { dueCount } from './contracts.js';
 import { shareJobSummary, removeJobSummary } from './hq.js';
-import { hqStatus, reviewQueue } from './stock-service.js';
+import { hqStatus, reviewQueue, thisDeviceLock } from './stock-service.js';
 import { reviewPanel, afterFinished, canEditForReview } from './views-review.js';
 import { settings, formatMoney } from './settings.js';
 import { SignaturePad } from './signature.js';
@@ -37,6 +37,7 @@ import { jobLocation, vanId } from './stock.js';
 import { requireAdmin } from './admin-lock.js';
 import { licence } from './licence.js';
 import { viewActivate } from './views-activate.js';
+import { viewDeactivated } from './views-lock.js';
 import { ensureBrandLogo } from './brand.js';
 
 const live = new Set();
@@ -50,11 +51,17 @@ const live = new Set();
 let routing = false;
 let routeAgain = false;
 setStaleCheck(() => routeAgain);
+let lockShown = false; // the "deactivated" screen is showing
 async function route() {
   if (routing) { routeAgain = true; hideOverlays(); return; }
   routing = true;
   try {
-    do { routeAgain = false; await routeOnce(); } while (routeAgain);
+    do {
+      routeAgain = false;
+      // A screen that went out of date while loading wasn't drawn, so wiring up its
+      // buttons can fail. That mustn't stop the newest screen from loading.
+      try { await routeOnce(); } catch (e) { if (!routeAgain) throw e; }
+    } while (routeAgain);
   } finally {
     routing = false;
   }
@@ -69,6 +76,10 @@ async function routeOnce() {
 
   // Only devices activated by Sanidrain can use the app.
   if (!(await licence()).ok) return viewActivate(() => route());
+  // Switched off by HQ: nothing else opens until HQ switches it on again.
+  const lock = await thisDeviceLock();
+  lockShown = !!lock;
+  if (lock) return viewDeactivated(lock);
   if (view === 'help') return viewHelp(id);
   if (!(await settings.setupDone())) {
     if (view === 'setup') return viewSetup(id);
@@ -773,7 +784,8 @@ async function openApp() {
   // Turning a tablet between portrait and landscape switches layouts.
   // (not while the camera or gallery is open: redrawing would lose the photo)
   window.matchMedia('(min-width: 900px)').addEventListener('change', () => { if (!pendingCapture()) route(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeAutoBackup(); });
+  const autoBackup = async () => { if (!(await thisDeviceLock())) maybeAutoBackup(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoBackup(); });
   await within(route(), 20000, 'Opening the first screen');
   hideSplash();
   startAutoSync();
@@ -786,13 +798,16 @@ async function openApp() {
   }, 5000);
   setTimeout(() => scheduleReminders({ ask: true }), 3000);
   // When other devices' changes arrive, refresh the screens that show them.
-  onSyncChange(() => {
+  onSyncChange(async () => {
     scheduleReminders();
+    const locked = !!(await thisDeviceLock());
+    if (locked !== lockShown) { route(); return; } // HQ switched this device off or on
+    if (locked) return;
     const [, v = '', page = ''] = location.hash.slice(1).split('/');
     const stockScreen = v === '' || v === 'reviews' || v === 'van' || v === 'tools' || v === 'visits' || v === 'customers' || (v === 'admin' && ['materials', 'requests', 'tools', 'hq'].includes(page));
     if (stockScreen && document.getElementById('modal').hidden) route();
   });
-  setTimeout(() => maybeAutoBackup(), 4000);
+  setTimeout(autoBackup, 4000);
 }
 
 start();

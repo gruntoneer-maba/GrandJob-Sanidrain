@@ -2,7 +2,7 @@
 site survey, job, reports, expenses, backup and restore.
 Run: node tests/serve.mjs 8787 &  python3 tests/e2e_app.py
 """
-import os, re, sys, subprocess
+import time, os, re, sys, subprocess
 from playwright.sync_api import sync_playwright, expect
 from licence_helper import use_test_key, activate
 
@@ -23,6 +23,7 @@ OUT = os.path.join(HERE, 'out')
 SHOTS = os.path.join(OUT, 'shots')
 os.makedirs(SHOTS, exist_ok=True)
 PIN = '482915'
+YY = time.strftime('%y')  # expense numbers carry the year
 errors = []
 
 def shot(page, name, full=True):
@@ -549,14 +550,14 @@ with sync_playwright() as p:
     page.fill('#f [name=supplier]', 'Circle K Blanchardstown')
     page.select_option('#f [name=category]', 'Fuel')
     page.click('#save')
-    expect(page.locator('#toast')).to_contain_text('Saved as EXP-SM-26-0001')
+    expect(page.locator('#toast')).to_contain_text(f'Saved as EXP-SM-{YY}-0001')
     page.click('#send')
     with page.expect_download() as dl:
         page.click('#sendBtn')
     exp_pdf = os.path.join(OUT, 'e2e-expenses.pdf')
     dl.value.save_as(exp_pdf)
     txt = pdf_text(exp_pdf)
-    for s_ in ['EXPENSE REPORT', 'EXR-SM-26-001', 'EXP-SM-26-0001', 'Circle K Blanchardstown', '€72.40']:
+    for s_ in ['EXPENSE REPORT', f'EXR-SM-{YY}-001', f'EXP-SM-{YY}-0001', 'Circle K Blanchardstown', '€72.40']:
         assert s_ in txt, f'expense PDF missing {s_}'
     page.wait_for_timeout(400)
     print('expenses OK')
