@@ -134,7 +134,8 @@ export async function checkRecords(events, trust, known = new Map()) {
 // HQ-only records. Once any HQ device is known, these are accepted only when
 // signed by an HQ device (one activated with an HQ code):
 //   materials list edits; stock moves other than "used on a job";
-//   decisions on van requests; new tools, tool bookings and tool details.
+//   decisions on van requests; new tools, tool bookings and tool details;
+//   one-off jobs assigned to an engineer (assign.js).
 // Engineers can still: use stock on jobs, ask for and cancel van requests,
 // report tool faults, check tools, hand tools back, and anything to do with
 // customers, repeat visits and their own jobs.
@@ -154,6 +155,8 @@ export function needsHq(e, prev = null) {
       return !['requested', 'cancelled'].includes(d.status);
     case 'review': // anyone can hand a report to HQ; only HQ can say it was reviewed
       return d.status !== 'waiting';
+    case 'contract': // repeat visits: anyone. Jobs HQ assigns: HQ only.
+      return !!(d.oneOff || prev?.oneOff);
     case 'tool': {
       if (d.deleted || !prev) return true;
       if (d.holder !== prev.holder && d.holder !== 'warehouse') return true;
@@ -168,6 +171,9 @@ export function needsHq(e, prev = null) {
   }
 }
 
+/** An older version signed off an assigned job and moved its date on, as for a repeat visit. Not taken in, but no cause for alarm. */
+const oldVersionVisit = (e) => e.type === 'contract' && !!e.data.oneOff && e.data.status === 'active' && Number(e.data.visits) > 0 && !!e.data.lastJobId;
+
 /**
  * One sync round.
  * store: {deviceId, deviceName, eventsToPublish(present), importEvents(events) → count,
@@ -180,7 +186,7 @@ export function needsHq(e, prev = null) {
  *         licenceCode?                         this device's activation code (shared, so others can see if it's HQ)
  *         myHq?: {name}                        set when this device is an HQ device
  *         checkLicence?(code, jwk) → {name}|null  is that an HQ code for that key?
- *         current?(type, id)                   the saved version of a tool (to see what an edit changed)
+ *         current?(type, id)                   the saved version of a tool or contract (to see what an edit changed)
  *         endorsed?() → Set                    older records HQ has vouched for
  *         locks?: {merge(records) → all}       devices HQ has switched off (see device-lock.js)
  *         parts?: {get(), set()}                this device's history files (see sync-parts.js); needs eventIds and getEvents
@@ -325,12 +331,12 @@ export async function syncOnce(adapter, store) {
         let notHq = 0;
         for (const e of check.good) {
           if (!trust[e.deviceId]?.hq && !endorsed.has(e.id)) {
-            const prev = e.type === 'tool' && store.current ? await store.current('tool', e.data.id) : null;
-            if (needsHq(e, prev)) { notHq++; continue; }
+            const prev = (e.type === 'tool' || e.type === 'contract') && store.current ? await store.current(e.type, e.data.id) : null;
+            if (needsHq(e, prev)) { if (!oldVersionVisit(e)) notHq++; continue; }
           }
           keep.push(e);
         }
-        if (notHq) alerts.push(`${who(fileDevice)}: ${notHq} change${notHq === 1 ? '' : 's'} only HQ can make ${notHq === 1 ? 'was' : 'were'} ignored (approving requests, warehouse stock, the materials list or tool bookings). That device isn’t an HQ device.`);
+        if (notHq) alerts.push(`${who(fileDevice)}: ${notHq} change${notHq === 1 ? '' : 's'} only HQ can make ${notHq === 1 ? 'was' : 'were'} ignored (approving requests, warehouse stock, the materials list, tool bookings or assigned jobs). That device isn’t an HQ device.`);
         check.good = keep;
       }
       if (check.refused) alerts.push(`${who(fileDevice)}: ${check.refused} stock record${check.refused === 1 ? '' : 's'} failed the security check and ${check.refused === 1 ? 'was' : 'were'} ignored (changed by hand, made up, or from a blocked device).`);

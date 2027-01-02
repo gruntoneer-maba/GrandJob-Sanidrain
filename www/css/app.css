@@ -603,3 +603,9 @@ table.mini th:not(:first-child), table.mini td:not(:first-child) { text-align: r
 .docket.review::before { background: var(--amber, #F2A900); }
 .docket.review.waiting { opacity: .6; }
 .review-mark { color: #2E7D32; font-weight: 650; }
+
+/* ---------- jobs assigned by HQ ---------- */
+section.assigned h2 { font-size: 17px; margin: 4px 0 10px; }
+.docket.assigned::before { background: var(--green); }
+.card.instructions { border-left: 6px solid var(--green); }
+.card.instructions p { overflow-wrap: anywhere; }

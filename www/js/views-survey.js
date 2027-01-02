@@ -23,6 +23,7 @@ import { clientLogoUrls, logoThumb, pickClient } from './clients-ui.js';
 import { emailFlow, shareReport, savePdfAs, cloudButton, wireCloudButton } from './report-actions.js';
 import { requireAdmin } from './admin-lock.js';
 import { reviewPanel, afterFinished, canEditForReview } from './views-review.js';
+import { instructionsCard } from './views-assign.js';
 import { openMaps, isDesktop } from './native.js';
 import { searchMatch } from './trades.js';
 import {
@@ -107,6 +108,7 @@ export async function viewSurvey(id, sub = '') {
   render(`${bar({ title: reviewing ? `Review: ${job.customerName || sv.ref}` : job.customerName || 'New site survey', back: reviewing ? `/survey/${job.id}` : '/' })}
     ${reviewing ? '<div class="sync waiting" style="margin:0"><span>You’re changing a finished survey for review. The signatures stay. The report will say it was reviewed by HQ.</span></div>' : ''}
     <main class="cols"><div class="col">
+      ${await instructionsCard(job)}
       <form id="f" autocomplete="off">
         <div class="card">
           <div class="survey-banner"><span class="stage survey">${h(client.surveyTitle)}</span><span class="hint" style="margin:0">Ref ${h(sv.ref)}</span></div>
