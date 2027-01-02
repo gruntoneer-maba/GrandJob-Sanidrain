@@ -65,6 +65,12 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
 - **Shared folder** (Google Drive, OneDrive, Dropbox or a local/synced folder,
   `cloud-places.js`, adapters in `stock-sync.js`): each device writes only its own
   file, `<deviceId>.gjsync.json`, holding all its records ("events").
+- **Provider `folder`** works on Windows (a path) and Android (a `content:` address from the
+  system folder picker); `folderBridge()` in `native.js` gives both the same calls. Setup
+  backups made on a PC carry `provider: 'folder'` to phones, so that choice must work there.
+  Dropbox's Android app offers its folders there (the user checked on a phone, 2027-01-02).
+  Cloud apps can answer with an old list or file: `children()` in the plugin waits for the real
+  list, and a file whose size doesn't match the list is read again next round (`stale`).
 - **History files** (`sync-parts.js`): when a device's file passes 4 MB, its oldest
   events move, unchanged and still signed, into `<deviceId>.a0001.gjsync.json`, `.a0002`…
   Other devices read each one once. **Never replace old events with a total**: devices
@@ -199,7 +205,7 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
 npm test                         # unit tests
 npm run dev                      # http://localhost:8787/www/
 cd tests && python3 e2e_app.py   # full browser flow first (writes the backup the others use)
-python3 e2e_tablet.py; python3 e2e_desktop.py; python3 e2e_stock_sync.py; python3 e2e_help.py
+python3 e2e_tablet.py; python3 e2e_desktop.py; python3 e2e_stock_sync.py; python3 e2e_android_sync.py; python3 e2e_help.py
 node ../scripts/make-demo.mjs out/demo.gjbackup && python3 e2e_demo.py
 ```
 

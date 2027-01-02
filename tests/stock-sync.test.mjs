@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeStock, transferMoves, locations, jobLocation, vanId, WAREHOUSE } from '../www/js/stock.js';
 import {
-  syncOnce, FILE_SUFFIX, oneDriveAdapter, googleDriveAdapter, dropboxAdapter, graphShareId, googleFolderId, dropboxArg, dropboxPathRoot, cleanEvents,
+  syncOnce, FILE_SUFFIX, oneDriveAdapter, googleDriveAdapter, dropboxAdapter, folderAdapter, graphShareId, googleFolderId, dropboxArg, dropboxPathRoot, cleanEvents,
 } from '../www/js/stock-sync.js';
 import { pkceChallenge, buildAuthUrl, parseRedirect } from '../www/js/cloud-auth.js';
 
@@ -152,6 +152,14 @@ test('Google Drive adapter creates then updates its file', async () => {
   assert.throws(() => googleFolderId('hello'));
 });
 
+test('folder adapter: a file that may be an older copy is read again next round', async () => {
+  const files = { a: { text: 'A', stale: true }, b: { text: 'B', stale: false }, c: 'C' }; // c: Windows gives plain text
+  const a = folderAdapter({ readFolderFile: async ({ name }) => files[name] }, 'content://x');
+  const list = ['a', 'b', 'c'].map((name) => ({ name, modified: '1:1' }));
+  assert.deepEqual(await Promise.all(list.map((f) => a.read(f))), ['A', 'B', 'C']);
+  assert.deepEqual(list.map((f) => f.modified), ['', '1:1', '1:1']);
+});
+
 test('Dropbox adapter', async () => {
   const { http, calls } = fakeHttp([
     [(u) => u.endsWith('/list_folder'), () => ({ body: { entries: [{ '.tag': 'file', name: 'a.gjsync.json', rev: 'r1', path_lower: '/grandjob stock/a.gjsync.json' }, { '.tag': 'folder', name: 'x' }], has_more: false } })],
@@ -165,6 +173,11 @@ test('Dropbox adapter', async () => {
   assert.deepEqual(JSON.parse(up.headers['Dropbox-API-Arg']), { path: '/GrandJob Stock/me.gjsync.json', mode: 'overwrite', mute: true });
   assert.equal(dropboxArg({ path: '/Seán' }), '{"path":"/Se\\u00e1n"}');
   assert.equal(up.headers['Dropbox-API-Path-Root'], undefined);
+});
+
+test('Dropbox: a missing folder gets a plain message', async () => {
+  const http = async () => ({ ok: false, status: 409, text: async () => '{"error_summary":"path/not_found/"}' });
+  await assert.rejects(dropboxAdapter({ http, token: async () => 'D', path: 'Stok' }).list(), /no folder “\/Stok” in this Dropbox/);
 });
 
 test('Dropbox team space uses the team root', async () => {
