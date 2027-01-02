@@ -65,6 +65,7 @@ export async function viewSettings() {
       <div class="card rows">
         ${(await stockSettings()).mode === 'locations' ? row('/van', 'My van stock', 'See what’s in your van and request stock from HQ') : ''}
         ${row('/customers', 'Customers and sites', 'Saved customers fill in new surveys and jobs')}
+        ${row('/assigned', 'Assigned jobs', hqOk ? 'Give a one-off job to an engineer: it appears on their phone' : 'Jobs HQ has given you')}
         ${row('/visits', 'Repeat visits', 'Contracts with regular visits, and what’s due')}
         ${row('/tools', 'My tools', 'Tools booked out to you: check them, report a problem')}
         ${row('/help', 'Help and manual', 'How everything works, set-up guides for your IT admin, and the manual as a PDF')}

@@ -5,6 +5,8 @@ import { db, requestPersistentStorage, removeDemo } from './db.js';
 import { demoBanner } from './demo.js';
 import { pickCustomer, saveCustomerFromJob, viewCustomers, viewCustomer } from './views-customers.js';
 import { viewVisits, viewContract, visitSigned, scheduleReminders, listenForReminderTaps } from './views-visits.js';
+import { assignedHtml, instructionsCard, assignmentsSynced, viewAssigned, viewAssign } from './views-assign.js';
+import { repeatVisits } from './assign.js';
 import { dueCount } from './contracts.js';
 import { shareJobSummary, removeJobSummary } from './hq.js';
 import { hqStatus, reviewQueue, thisDeviceLock } from './stock-service.js';
@@ -108,6 +110,8 @@ async function routeOnce() {
     case 'customers': return viewCustomers();
     case 'customer': return viewCustomer(id);
     case 'visits': return viewVisits();
+    case 'assigned': return viewAssigned();
+    case 'assign': return viewAssign(id, sub);
     case 'contract': return viewContract(id, sub);
     case 'expenses': return viewExpenses();
     case 'expense': return viewExpense(id);
@@ -151,17 +155,19 @@ async function viewList({ selected = '' } = {}) {
   const tab = sessionStorage.getItem('gj.tab') || 'surveys';
   const query = sessionStorage.getItem('gj.q') || '';
   const [company, backup, clients, contracts, me] = await Promise.all([settings.company(), settings.backup(), allClients(), db.all('contracts'), settings.currentEngineer()]);
-  const visitsDue = dueCount(contracts, new Date(), me?.id || '');
+  const visitsDue = dueCount(repeatVisits(contracts), new Date(), me?.id || '');
   const clientName = (id) => clients.find((c) => c.id === id)?.name || '';
   const nudge = !backup.password
     ? { cls: 'waiting', text: 'Backups aren’t set up yet. If this device is lost, so are your surveys and jobs.', btn: 'Set up' }
     : backup.lastError ? { cls: 'error', text: `Last backup had a problem: ${backup.lastError}`, btn: 'Check' } : null;
 
   const hqDevice = (await hqStatus()).me;
+  const fromHq = await assignedHtml(contracts, me);
   render(`${bar({ brand: true, settings: true, right: `${hqDevice ? '<button class="icon-btn labelled" data-go="/admin/hq" aria-label="HQ dashboard"><span>HQ</span></button>' : ''}<button class="icon-btn labelled" data-go="/expenses" aria-label="Expenses">${ICON.receipt}<span>Expenses</span></button>` })}
     <main>
       ${nudge ? `<div class="sync ${nudge.cls}"><span>${h(nudge.text)}</span><button data-go="/admin/backup">${nudge.btn}</button></div>` : ''}
       ${visitsDue ? `<div class="sync waiting" id="visitsDue"><span>${visitsDue} repeat visit${visitsDue === 1 ? ' is' : 's are'} due this week</span><button data-go="/visits">See visits</button></div>` : ''}
+      ${fromHq}
       <p class="company-line">${h(company.name)}</p>
       <div class="tabs" role="tablist">
         <button role="tab" data-tab="surveys" aria-selected="${tab === 'surveys'}">Surveys <span id="c-surveys"></span></button>
@@ -269,6 +275,7 @@ async function viewJob(id, sub = '') {
   render(`${bar({ title: reviewing ? `Review: ${job.customerName || job.ref}` : job.customerName || 'New job', back: reviewing ? `/job/${job.id}` : '/' })}
     ${reviewing ? '<div class="sync waiting" style="margin:0"><span>You’re changing a signed job for review. The customer’s signature stays. The report will say it was reviewed by HQ. Stock isn’t changed.</span></div>' : ''}
     <main class="cols"><div class="col">
+      ${await instructionsCard(job)}
       <form id="f" autocomplete="off">
         <div class="card">
           <div class="client-line">${logoThumb(logos[client.id], client.name)}<div style="flex:1"><strong>${h(client.name)}</strong>
@@ -799,14 +806,16 @@ async function openApp() {
     await db.set('jobsumBackfill', new Date().toISOString());
   }, 5000);
   setTimeout(() => scheduleReminders({ ask: true }), 3000);
+  await assignmentsSynced({ quiet: true }).catch(() => {}); // what's here already isn't news
   // When other devices' changes arrive, refresh the screens that show them.
   onSyncChange(async () => {
     scheduleReminders();
     const locked = !!(await thisDeviceLock());
     if (locked !== lockShown) { route(); return; } // HQ switched this device off or on
     if (locked) return;
+    await assignmentsSynced().catch(() => {});
     const [, v = '', page = ''] = location.hash.slice(1).split('/');
-    const stockScreen = v === '' || v === 'reviews' || v === 'van' || v === 'tools' || v === 'visits' || v === 'customers' || (v === 'admin' && ['materials', 'requests', 'tools', 'hq'].includes(page));
+    const stockScreen = v === '' || v === 'reviews' || v === 'van' || v === 'tools' || v === 'visits' || v === 'assigned' || v === 'customers' || (v === 'admin' && ['materials', 'requests', 'tools', 'hq'].includes(page));
     if (stockScreen && document.getElementById('modal').hidden) route();
   });
   setTimeout(autoBackup, 4000);

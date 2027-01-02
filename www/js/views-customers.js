@@ -2,7 +2,8 @@
 import { db } from './db.js';
 import { settings } from './settings.js';
 import { formatDateTime } from './report.js';
-import { syncSoon } from './stock-service.js';
+import { canDoHq, syncSoon } from './stock-service.js';
+import { isOneOff } from './assign.js';
 import { helpButton } from './views-help.js';
 import { allClients } from './clients.js';
 import { newCustomer, newSite, customerFromJob, fillFromCustomer, searchCustomers } from './customers.js';
@@ -92,7 +93,9 @@ export async function viewCustomer(id) {
   if (!c) { go('/customers', { replace: true }); return; }
   const [clients, jobs, contracts] = await Promise.all([allClients(), db.allJobs(), db.all('contracts')]);
   const theirJobs = isNew ? [] : jobs.filter((j) => j.customerId === c.id).slice(0, 30);
-  const theirContracts = isNew ? [] : contracts.filter((k) => k.customerId === c.id && k.status !== 'ended');
+  const open = isNew ? [] : contracts.filter((k) => k.customerId === c.id && k.status !== 'ended');
+  const theirContracts = open.filter((k) => !isOneOff(k));
+  const hq = await canDoHq();
   const opt = (list, value) => list.map(([v, l]) => `<option value="${h(v)}" ${v === value ? 'selected' : ''}>${h(l)}</option>`).join('');
   const siteCard = (s, i) => `<div class="site" data-i="${i}">
     <label class="field"><span>Site ${i + 1} address</span><textarea class="input" data-f="address" rows="2" style="min-height:70px">${h(s.address)}</textarea></label>
@@ -120,7 +123,8 @@ export async function viewCustomer(id) {
       <div class="card"><h2>Jobs and surveys</h2>
         ${theirJobs.length ? `<div class="lines">${theirJobs.map((j) => `<button class="line" data-go="/${j.stage === 'survey' ? 'survey' : 'job'}/${h(j.id)}"><span class="line-main"><span class="line-name">${h(j.jobTitle || (j.stage === 'survey' ? 'Site survey' : 'Job'))}</span>
           <span class="line-sub">${h([firstLine(j.siteAddress), j.ref, formatDateTime(j.customerSignedAt || j.updatedAt)].filter(Boolean).join(' · '))}</span></span></button>`).join('')}</div>` : '<p class="hint">None yet.</p>'}
-        <button class="btn small" id="newSurvey">Start a site survey for them</button></div>
+        <button class="btn small" id="newSurvey">Start a site survey for them</button>
+        ${hq ? `<button class="btn small" data-go="/assign/new/${h(c.id)}">Assign a job to an engineer</button>` : ''}</div>
       <p style="text-align:center"><button class="link" id="del" style="color:var(--red)">Delete this customer</button></p>`}
     </div></main>${saveBar(isNew ? 'Add customer' : 'Save')}`);
 
@@ -164,8 +168,9 @@ export async function viewCustomer(id) {
     startNewSurvey({ fill: fillFromCustomer(c, site), clientId: c.clientId });
   });
   $('#del')?.addEventListener('click', async () => {
-    if (!(await ask({ title: `Delete ${c.name}?`, text: 'Their jobs and reports are kept. Repeat visits for them stop.', ok: 'Delete', danger: true }))) return;
+    if (!(await ask({ title: `Delete ${c.name}?`, text: `Their jobs and reports are kept. Repeat visits for them stop.${hq ? ' Jobs assigned for them are cancelled.' : ''}`, ok: 'Delete', danger: true }))) return;
     for (const k of theirContracts) await db.putShared('contract', { ...k, status: 'ended' });
+    if (hq) for (const k of open.filter(isOneOff)) await db.putShared('contract', { ...k, status: 'ended', cancelledAt: new Date().toISOString() });
     // Leave only a "deleted" marker (no personal details) so other devices remove it too.
     await db.deleteShared('customer', c.id);
     syncSoon();

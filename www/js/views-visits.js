@@ -4,13 +4,14 @@
 import { db, isDemo } from './db.js';
 import { settings } from './settings.js';
 import { formatDateTime } from './report.js';
-import { syncSoon, thisDeviceLock } from './stock-service.js';
+import { canDoHq, syncSoon, thisDeviceLock } from './stock-service.js';
 import { helpButton } from './views-help.js';
 import { allClients, getClient } from './clients.js';
 import { fillFromCustomer } from './customers.js';
 import {
   newContract, addInterval, intervalText, dueState, dueText, sortByDue, afterVisit, reminderPlan, reminderId, UNITS, CONTRACT_STATUS, todayIso,
 } from './contracts.js';
+import { isOneOff, repeatVisits, assignedTo, finished } from './assign.js';
 import { h, $, $$, render, go, bar, toast, ask, uuid, newRef } from './ui.js';
 
 const saveBar = (label = 'Save') => `<div class="actions"><div class="fab-row"><button class="btn go" id="save">${h(label)}</button></div></div>`;
@@ -20,7 +21,7 @@ const firstLine = (a) => String(a || '').split('\n')[0];
 // ---------------------------------------------------------------- list
 
 export async function viewVisits() {
-  const [contracts, current, engineers] = await Promise.all([db.all('contracts'), settings.currentEngineer(), settings.engineers()]);
+  const [contracts, current, engineers] = await Promise.all([db.all('contracts').then(repeatVisits), settings.currentEngineer(), settings.engineers()]);
   const mineOnly = sessionStorage.getItem('gj.visitsMine') !== '0';
   const list = sortByDue(contracts).filter((c) => !mineOnly || !current || !c.engineerId || c.engineerId === current.id);
   const engName = (id) => engineers.find((e) => e.id === id)?.name || '';
@@ -51,6 +52,7 @@ export async function viewContract(id, customerId = '') {
   const [customers, clients, engineers, current, jobs] = await Promise.all([db.all('customers'), allClients(), settings.engineers(), settings.currentEngineer(), db.allJobs()]);
   const c = isNew ? newContract({ customerId, engineerId: current?.id || '', nextDue: addInterval(todayIso(), 6, 'weeks') }) : await db.getRec('contracts', id);
   if (!c) { go('/visits', { replace: true }); return; }
+  if (isOneOff(c)) { go(`/assign/${id}`, { replace: true }); return; } // a job from HQ, e.g. from its reminder
   const cust = () => customers.find((x) => x.id === c.customerId);
   if (isNew && cust()) {
     const k = cust();
@@ -119,7 +121,9 @@ export async function startVisit(c) {
   const [customers, current] = await Promise.all([db.all('customers'), settings.currentEngineer()]);
   const k = customers.find((x) => x.id === c.customerId);
   const site = k?.sites.find((s) => s.id === c.siteId) || null;
-  const fill = k ? fillFromCustomer(k, site) : { customerName: c.customerName, siteAddress: c.siteAddress };
+  const fill = k ? fillFromCustomer(k, site) : { customerName: c.customerName };
+  fill.siteAddress ||= c.siteAddress;
+  if (isOneOff(c)) fill.jobTitle = c.name;
   if (c.startWith === 'survey') {
     const { startNewSurvey } = await import('./views-survey.js');
     return startNewSurvey({ fill, clientId: c.clientId, contractId: c.id });
@@ -128,7 +132,7 @@ export async function startVisit(c) {
   if (open && await ask({ title: 'A visit is already started', text: `Visit ${open.ref} isn’t signed yet. Open it?`, ok: 'Open it', cancel: 'Start a new one' })) { go(`/job/${open.id}`); return null; }
   const last = c.lastJobId ? await db.getJob(c.lastJobId) : null;
   const client = await getClient(c.clientId);
-  const eng = c.engineerId || current?.id || null;
+  const eng = (isOneOff(c) && current?.id) || c.engineerId || current?.id || null;
   const engineers = await settings.engineers();
   const now = new Date().toISOString();
   // Carry over the bait stations and products from the last visit, ready to check.
@@ -157,6 +161,9 @@ export async function visitSigned(job) {
   if (!job.contractId) return null;
   const c = await db.getRec('contracts', job.contractId);
   if (!c) return null;
+  if (isOneOff(c)) { // on an engineer's phone, HQ marks it done when the signed job's summary arrives
+    return (await canDoHq()) ? putContract(finished(c, { jobId: job.id, at: job.customerSignedAt })) : null;
+  }
   const next = afterVisit(c, job.customerSignedAt || new Date().toISOString(), job.id);
   await putContract(next);
   return next;
@@ -173,7 +180,8 @@ export async function scheduleReminders({ ask: askPermission = false } = {}) {
     const [contracts, current, prefs] = await Promise.all([db.all('contracts'), settings.currentEngineer(), db.get('visitReminders')]);
     if (prefs?.off) return { scheduled: 0 };
     const locked = await thisDeviceLock(); // deactivated by HQ: no customer names in notifications
-    const plan = locked ? [] : reminderPlan(contracts, { engineerId: current?.id || '' });
+    const jobsFromHq = contracts.some(isOneOff) ? assignedTo(contracts, current, { sums: await db.all('jobsums'), jobs: await db.all('jobs') }) : [];
+    const plan = locked ? [] : [...reminderPlan(repeatVisits(contracts), { engineerId: current?.id || '' }), ...reminderPlan(jobsFromHq)];
     const ln = LN();
     if (ln) {
       let perm = await ln.checkPermissions();
@@ -194,8 +202,8 @@ export async function scheduleReminders({ ask: askPermission = false } = {}) {
     if (due.length && prefs?.shownOn !== today && typeof Notification !== 'undefined') {
       if (Notification.permission === 'default' && askPermission) await Notification.requestPermission();
       if (Notification.permission === 'granted') {
-        const n = new Notification(due.length === 1 ? due[0].title : `${due.length} repeat visits due`, { body: due.length === 1 ? due[0].body : due.map((p) => p.body).slice(0, 3).join(' · ') });
-        n.onclick = () => { window.focus(); go('/visits'); };
+        const n = new Notification(due.length === 1 ? due[0].title : `${due.length} ${jobsFromHq.length ? 'visits and jobs' : 'repeat visits'} due`, { body: due.length === 1 ? due[0].body : due.map((p) => p.body).slice(0, 3).join(' · ') });
+        n.onclick = () => { window.focus(); go(due.length === 1 ? `/contract/${due[0].contractId}` : jobsFromHq.length ? '/' : '/visits'); };
         await db.set('visitReminders', { ...prefs, shownOn: today });
       }
     }

@@ -10,6 +10,7 @@ import { stockLevels, syncConfigured, syncSettings, syncAlerts, hqStatus, runSyn
 import { offNote, offButton, wireOffButtons } from './views-lock.js';
 import { toolWarnings, TOOL_STATUS, holderName } from './tools.js';
 import { dueState, dueText, sortByDue } from './contracts.js';
+import { repeatVisits, assignmentGroups, assignmentText, lateCount } from './assign.js';
 import { dashboardFigures, ageDays } from './hq.js';
 import { h, $, $$, render, bar, toast, friendlyError } from './ui.js';
 
@@ -32,8 +33,11 @@ export async function viewHq() {
   const f = dashboardFigures(sums, now);
   const forReview = await reviewQueue();
   const local = new Set(localJobs.map((j) => j.id));
-  const visits = sortByDue(contracts).filter((c) => ['overdue', 'today', 'soon'].includes(dueState(c, now)));
+  const visits = sortByDue(repeatVisits(contracts)).filter((c) => ['overdue', 'today', 'soon'].includes(dueState(c, now)));
   const overdueVisits = visits.filter((c) => dueState(c, now) === 'overdue').length;
+  const given = assignmentGroups(contracts, sums);
+  const toStart = [...given.waiting, ...given.started];
+  const lateJobs = lateCount(given.waiting, now);
   const waiting = requests.filter((r) => r.status === 'requested');
   const levels = await stockLevels();
   const low = materials.filter((m) => m.active !== false && isLowStock({ ...m, stock: levels.get(m.id)?.total ?? m.stock }));
@@ -60,6 +64,7 @@ export async function viewHq() {
         ${tile(f.signedToday.length, 'Signed today', '#today')}
         ${tile(f.open.length, 'In progress', '#open')}
         ${tile(visits.length, overdueVisits ? `Visits due (${overdueVisits} late)` : 'Visits due this week', '/visits', overdueVisits ? 'warn' : '')}
+        ${tile(given.waiting.length, lateJobs ? `Assigned, not started (${lateJobs} late)` : 'Assigned, not started', '/assigned', lateJobs ? 'warn' : '')}
         ${tile(forReview.length, 'Reports for review', '/reviews', forReview.length ? 'warn' : '')}
         ${tile(waiting.length, 'Van requests', '/admin/requests', waiting.length ? 'warn' : '')}
         ${tile(low.length, 'Low on stock', '/admin/materials', low.length ? 'warn' : '')}
@@ -79,6 +84,11 @@ export async function viewHq() {
 
         <div class="card" id="open"><h2>In progress <span class="count">(${f.open.length})</span></h2>
           ${f.open.length ? `<div class="lines">${f.open.slice(0, 12).map((s) => jobLine(s, false)).join('')}</div>${f.open.length > 12 ? `<p class="hint">And ${f.open.length - 12} more.</p>` : ''}<p class="hint">Days since started. Oldest first.</p>` : '<p class="hint">Nothing open.</p>'}
+        </div>
+
+        <div class="card" id="given"><h2>Assigned jobs</h2>
+          ${toStart.length ? `<div class="lines">${toStart.slice(0, 10).map((c) => `<button class="line" data-go="/assign/${h(c.id)}"><span class="line-main"><span class="line-name">${h(c.customerName)} · ${h(c.name)}</span><span class="line-sub">${h([c.engineerName, firstLine(c.siteAddress)].filter(Boolean).join(' · '))}</span></span><span class="line-right"><span class="due ${given.waiting.includes(c) ? dueState(c, now) : 'later'}">${h(assignmentText(c, sums, now))}</span></span></button>`).join('')}</div>` : '<p class="hint">None waiting.</p>'}
+          <div class="photo-add"><button class="btn primary" data-go="/assign/new">Assign a job</button><button class="btn" data-go="/assigned">See all</button></div>
         </div>
 
         <div class="card"><h2>Repeat visits due</h2>
