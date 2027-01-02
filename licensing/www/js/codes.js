@@ -50,6 +50,19 @@ export async function readPrivateKey(input, publicJwk = LICENCE_PUBLIC_KEY) {
   return jwk;
 }
 
+/** A brand new licensing key, as a private JWK. */
+export async function newPrivateKey() {
+  const k = await crypto.subtle.generateKey(ALG, true, ['sign', 'verify']);
+  const { x, y, d } = await crypto.subtle.exportKey('jwk', k.privateKey);
+  return { kty: 'EC', crv: 'P-256', x, y, d };
+}
+
+/** The public half only: safe to send to anyone. */
+export const publicHalf = ({ x, y }) => ({ kty: 'EC', crv: 'P-256', x, y });
+export const publicKeyText = ({ x, y }) => `GJKEY1.${x}.${y}`;
+/** Does this copy of the app know GrandJob accepts this key? */
+export const grandJobKnows = ({ x, y }) => x === LICENCE_PUBLIC_KEY.x && y === LICENCE_PUBLIC_KEY.y;
+
 /** A signing key that can't be read back out of the browser. */
 export const importSigningKey = (jwk) => crypto.subtle.importKey('jwk', jwk, ALG, false, ['sign']);
 
@@ -61,7 +74,7 @@ async function signs(key, publicJwk) {
 }
 
 /**
- * Makes an activation code and checks it with GrandJob's public key.
+ * Makes an activation code and checks it with the matching public key.
  * Throws Error('bad-id' | 'no-name' | 'bad-expiry' | 'wrong-key').
  */
 export async function makeCode(key, { id, name, hq = false, expires = '' }, { today = localDate(), publicJwk = LICENCE_PUBLIC_KEY } = {}) {

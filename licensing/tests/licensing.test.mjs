@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 // The real check GrandJob runs when an engineer pastes a code.
 import { checkCode, hqFromCode, keyInstallId } from '../../www/js/licence.js';
 import { makeDeviceKey } from '../../www/js/stock-sync.js';
-import { makeCode, parseInstallId, readPrivateKey, importSigningKey } from '../www/js/codes.js';
+import { makeCode, parseInstallId, readPrivateKey, importSigningKey, publicKeyText, grandJobKnows } from '../www/js/codes.js';
 import { createVault, isBackup } from '../www/js/vault.js';
 import { TEXT } from '../www/js/i18n.js';
 
@@ -103,6 +103,25 @@ test('vault: encrypted at rest, password change, backup and restore', async () =
   assert.equal(w.history().length, 0);
   await w.erase();
   assert.equal(await w.exists(), false);
+});
+
+test('a new key: made on the device, backed up, and accepted by GrandJob once it knows the public half', async () => {
+  const v = createVault(memory());
+  await v.create(null, PW);
+  const pub = v.publicKey();
+  assert.deepEqual(Object.keys(pub).sort(), ['crv', 'kty', 'x', 'y']);
+  assert.equal(grandJobKnows(pub), false);
+  assert.equal(publicKeyText(pub), `GJKEY1.${pub.x}.${pub.y}`);
+  const file = await v.backup();
+  const w = createVault(memory());
+  await w.restore(file, PW);
+  assert.deepEqual(w.publicKey(), pub);
+  const { code } = await makeCode(w.signingKey(), { id: 'ABCDE-FGH12', name: 'Van 3' }, { publicJwk: w.publicKey() });
+  assert.equal((await checkCode(code, 'ABCDE-FGH12', { jwk: pub })).ok, true);
+  assert.equal((await checkCode(code, 'ABCDE-FGH12')).ok, false, 'not before GrandJob is updated');
+  const other = createVault(memory());
+  await other.create(null, PW);
+  assert.notEqual(other.publicKey().x, pub.x);
 });
 
 test('a long list of codes still saves', async () => {

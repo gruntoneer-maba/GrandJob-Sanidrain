@@ -105,6 +105,10 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   its own app id, workflow (`licensing.yml`) and releases (`licensing-v1.0.N`, never "latest").
 - The private key is never in the repo or the build. The owner imports it on the device
   (from the code maker HTML, a backup or pasted text) and it's kept encrypted there.
+- **The code maker file and its private key were lost** (user confirmed 2027-01-02).
+  The owner makes a new key in the app (**Create a new key**) and sends only the public
+  half (`GJKEY1.<x>.<y>`) to be added to GrandJob. Keep accepting the old public key:
+  devices check their code at every start, so removing it would lock them out.
 - If the code format or public key changes in `www/js/licence.js` / `licence-key.js`,
   change `licensing/www/js/` too. Its tests check codes with GrandJob's own `checkCode`.
 

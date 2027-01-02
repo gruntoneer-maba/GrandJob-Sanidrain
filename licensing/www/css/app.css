@@ -42,6 +42,7 @@ nav a[aria-current] { color: var(--link); font-weight: 700; border-top-color: va
 .check input { width: 26px; height: 26px; accent-color: var(--link); }
 .hint { margin: 6px 0 0; font-size: 15px; color: var(--muted); }
 .error { color: var(--red); font-weight: 650; } .good { color: var(--good); font-weight: 650; }
+.note { margin: 0 0 20px; padding: 12px 14px; border-left: 4px solid var(--yellow); background: var(--card); }
 .mono { font-family: ui-monospace, Consolas, monospace; }
 
 .btn { width: 100%; min-height: 52px; padding: 10px 16px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-weight: 650; }

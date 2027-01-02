@@ -5,7 +5,7 @@
 // history = { iv, data }: the list of codes, encrypted with the list key.
 // Changing the password only re-encrypts the vault. A backup file is both
 // parts exactly as stored, so it's no use without the password.
-import { importSigningKey, readPrivateKey, toB64url, fromB64 } from './codes.js';
+import { importSigningKey, readPrivateKey, newPrivateKey, publicHalf, toB64url, fromB64 } from './codes.js';
 
 export const MIN_PASSWORD = 10;
 const ITERATIONS = 600000;
@@ -47,11 +47,11 @@ const listKey = (raw) => crypto.subtle.importKey('raw', fromB64(raw), 'AES-GCM',
 
 /** `store` is { get(name), set(entries), clear() }, see store.js. */
 export function createVault(store, { publicJwk } = {}) {
-  let session = null; // { sign, list, history } while unlocked
+  let session = null; // { sign, pub, list, history } while unlocked
 
   async function start(secret, history) {
     const list = await listKey(secret.list);
-    session = { sign: await importSigningKey(secret.key), list, history: history ? await open(list, history) : [] };
+    session = { sign: await importSigningKey(secret.key), pub: publicHalf(secret.key), list, history: history ? await open(list, history) : [] };
   }
   const need = () => { if (!session) throw new Error('locked'); return session; };
   async function save(history) {
@@ -67,9 +67,11 @@ export function createVault(store, { publicJwk } = {}) {
     signingKey: () => need().sign,
     history: () => [...need().history],
 
-    /** First use: keep `key` (anything readPrivateKey takes) under `password`. */
+    publicKey: () => need().pub,
+
+    /** First use: keep `key` (anything readPrivateKey takes) under `password`. No `key`: make a new one. */
     async create(key, password) {
-      const secret = { key: await readPrivateKey(key, publicJwk), list: toB64url(random(32)) };
+      const secret = { key: key ? await readPrivateKey(key, publicJwk) : await newPrivateKey(), list: toB64url(random(32)) };
       const vault = await sealVault(secret, password);
       const history = await seal(await listKey(secret.list), []);
       await store.set({ vault, history });
@@ -94,7 +96,8 @@ export function createVault(store, { publicJwk } = {}) {
       try { file = JSON.parse(text); } catch { throw new Error('bad-file'); }
       if (file?.type !== FILE_TYPE || !file.vault || !file.history) throw new Error('bad-file');
       const secret = await openVault(file.vault, password);
-      await readPrivateKey(secret.key, publicJwk);
+      // Any sound key: it may be newer than the GrandJob key this app was built with.
+      await readPrivateKey(secret.key, publicHalf(secret.key));
       await start(secret, file.history);
       try { await store.set({ vault: file.vault, history: file.history }); } catch (e) { session = null; throw e; }
     },

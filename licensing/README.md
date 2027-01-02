@@ -2,7 +2,9 @@
 
 Makes activation codes for GrandJob Sanidrain, on Android 10+ and Windows 11. For the licence owner only. Works offline.
 
-It replaces the `Sanidrain-Activation-Code-Maker.html` page. The private licensing key is **not** in this repository or in the app: the owner adds it once on each device, from that HTML file, from a backup, or by pasting the key. Only the key that matches `www/js/licence-key.js` is accepted.
+It replaces the `Sanidrain-Activation-Code-Maker.html` page. The private licensing key is **not** in this repository or in the app: the owner creates it in the app, or adds it from that HTML file, from a backup, or by pasting the key. A pasted key or HTML file must match `www/js/licence-key.js`.
+
+The original HTML file was lost in December 2026, so a new key is made with **Create a new key**. The app shows its public half (`GJKEY1.<x>.<y>`), which has to be added to GrandJob before it accepts the codes.
 
 - **New code:** Install ID (or the engineer's whole message), name, HQ device, optional expiry. Every code is checked with GrandJob's public key before it's shown.
 - **Codes:** the codes made on this device, with search.
