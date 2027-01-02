@@ -520,6 +520,8 @@ Each device keeps **its own file** in the shared folder. The file holds only the
 - A device only ever writes to its own file, so devices never overwrite each other.
 - Every device reads everyone else's file and adds the changes up, so everyone ends up with the same figures.
 - Devices without signal carry on working. Their changes are shared next time they're online, and nothing is lost.
+- When a device's file reaches about 4 MB, its oldest changes move into **history files** next to it (names with **.a0001**, **.a0002** and so on). Nothing is added up or deleted, so the figures stay exact. Don't delete these files from the folder.
+- If a device still has an older version of the app, splitting waits and a message says which device to update. Above 15 MB it goes ahead anyway: the older version still gets the right figures, but it may warn that records are "missing from its file". Updating it stops that.
 
 ## What is shared and what isn't
 

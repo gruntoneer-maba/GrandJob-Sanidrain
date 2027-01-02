@@ -65,6 +65,13 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
 - **Shared folder** (Google Drive, OneDrive, Dropbox or a local/synced folder,
   `cloud-places.js`, adapters in `stock-sync.js`): each device writes only its own
   file, `<deviceId>.gjsync.json`, holding all its records ("events").
+- **History files** (`sync-parts.js`): when a device's file passes 4 MB, its oldest
+  events move, unchanged and still signed, into `<deviceId>.a0001.gjsync.json`, `.a0002`…
+  Other devices read each one once. **Never replace old events with a total**: devices
+  that already hold them, or run an older version, would count stock twice. Splitting
+  waits for devices on older versions (they'd show false "missing records" warnings) until
+  15 MB. The owner rewrites a history file only when it's lost or altered, or to take out
+  a deleted customer. Other devices refuse any file over 25 MB.
 - **Signed records**: every event is signed with the device's own ECDSA key
   (IndexedDB kv `syncKey`). The first key seen for a device is pinned (kv
   `syncTrust`); a different key later is refused and shown under Security. Edited or
@@ -134,6 +141,12 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   (AES-256-GCM, PBKDF2-SHA256 200k) and the risk (offline guessing of the 6-digit
   PIN by someone with a backup and its password) is accepted.
 
+- **Demo** (`demo.js`, file made by `scripts/make-demo.mjs`, password `demo-2027`): restoring
+  it opens made-up data in its own database (`grandjob-sanidrain-demo`, flag `gj.demo` in
+  localStorage). Keep it apart from real data: no sign-ins, a pretend shared folder inside the
+  demo database, no backups or reminders. Demo files have version byte 2, so apps from
+  before demo mode refuse them.
+
 ## Data rules
 
 - Never use, store or commit customer details from the client sample PDFs
@@ -187,6 +200,7 @@ npm test                         # unit tests
 npm run dev                      # http://localhost:8787/www/
 cd tests && python3 e2e_app.py   # full browser flow first (writes the backup the others use)
 python3 e2e_tablet.py; python3 e2e_desktop.py; python3 e2e_stock_sync.py; python3 e2e_help.py
+node ../scripts/make-demo.mjs out/demo.gjbackup && python3 e2e_demo.py
 ```
 
 Tests use `/usr/bin/google-chrome`; the server is `tests/serve.mjs` (start it first).

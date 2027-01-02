@@ -14,7 +14,19 @@
 //   reviews    reports waiting for, or done by, HQ review (shared)
 //   kv         settings: company, terms, smtp, backup, engineers, fields, pin…
 
-const DB_NAME = 'grandjob-sanidrain';
+const REAL_DB = 'grandjob-sanidrain';
+const DEMO_DB = 'grandjob-sanidrain-demo';
+const DEMO_FLAG = 'gj.demo';
+const readFlag = () => { try { return localStorage.getItem(DEMO_FLAG) === '1'; } catch { return false; } };
+// Fixed while the app is open, so a sync or save under way can never switch databases.
+const demo = readFlag();
+/** Is this the demo (made-up data in its own database, see demo.js)? */
+export const isDemo = () => demo;
+/** Takes effect when the app reloads. */
+export function setDemo(on) {
+  if (on) localStorage.setItem(DEMO_FLAG, '1'); else localStorage.removeItem(DEMO_FLAG);
+  localStorage.removeItem('gj.last'); // that screen belongs to the other database
+}
 const DB_VERSION = 8; // 7: invoicing removed; 8: HQ review of reports
 export const STORES = ['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'jobsums', 'reviews', 'kv'];
 /** Records shared through stock sync, newest edit wins: event type → store. */
@@ -22,9 +34,13 @@ export const SHARED = { tool: 'tools', customer: 'customers', contract: 'contrac
 let dbPromise = null;
 
 function open() {
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+  dbPromise ||= openNamed(demo ? DEMO_DB : REAL_DB);
+  return dbPromise;
+}
+
+function openNamed(name) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(name, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('jobs')) db.createObjectStore('jobs', { keyPath: 'id' });
@@ -52,8 +68,25 @@ function open() {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-  return dbPromise;
 }
+
+/** Fill the demo database, replacing any earlier demo. Never touches the real one. */
+export async function fillDemo(stores, kv) {
+  const d = await openNamed(DEMO_DB);
+  try {
+    await new Promise((resolve, reject) => {
+      const t = d.transaction(STORES, 'readwrite');
+      for (const st of STORES) t.objectStore(st).clear();
+      for (const st of STORES) for (const r of (st !== 'kv' && stores[st]) || []) t.objectStore(st).put(r);
+      for (const [k, v] of Object.entries(kv)) t.objectStore('kv').put(v, k);
+      t.oncomplete = resolve;
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error || new Error('Storage transaction aborted'));
+    });
+  } finally { d.close(); }
+}
+/** Clear away a demo that was left. */
+export function removeDemo() { if (!demo && !readFlag()) indexedDB.deleteDatabase(DEMO_DB); }
 
 const wrap = (req) => new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result);
@@ -215,6 +248,7 @@ export const db = {
     return all.filter((e) => e.deviceId === me.id || !devicesInFolder.has(e.deviceId));
   },
   eventIds: () => tx('events', 'readonly', (t) => wrap(t.objectStore('events').getAllKeys())).then((k) => new Set(k)),
+  getEvents: (ids) => tx('events', 'readonly', (t) => Promise.all(ids.map((id) => wrap(t.objectStore('events').get(id))))).then((l) => l.filter(Boolean)),
   /** id → signature ('' when unsigned) of every record this device has. */
   async knownSigs() { return new Map((await this.all('events')).map((e) => [e.id, e.sig || ''])); },
   idsFrom: (deviceId) => tx('events', 'readonly', (t) => wrap(t.objectStore('events').index('deviceId').getAllKeys(deviceId))),

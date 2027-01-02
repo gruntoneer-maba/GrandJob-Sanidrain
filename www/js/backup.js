@@ -7,6 +7,9 @@
 
 export const MAGIC = [0x47, 0x4a, 0x42, 0x4b]; // GJBK
 export const FORMAT_VERSION = 1;
+// Demo files (demo.js) say 2, so versions without demo mode refuse them instead of
+// replacing the real data.
+export const DEMO_VERSION = 2;
 // Backups from the general GrandJob app can't be restored here (different data).
 export const APP_ID = 'grandjob-sanidrain';
 const ITERATIONS = 200000;
@@ -15,7 +18,7 @@ const ITERATIONS = 200000;
 // including the client companies and their report layouts.
 export const SETUP_KV = ['company', 'clients', 'terms', 'smtp', 'emailTemplate', 'surveyEmailTemplate', 'engineers', 'materialFields', 'pin', 'backup', 'setupDone', 'expenseSettings', 'stockSettings', 'syncSettings'];
 // Never restored onto another phone: which engineer uses *this* phone.
-const DEVICE_KV = ['installId', 'licence', 'syncKey', 'hqEndorsed', 'deviceLocks', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'reportCloud', 'reportCloudAuth', 'reportCloudQueue', 'syncSeen', 'syncSeeded', 'expenseEngineerId', 'reviewOutbox', 'reviewClear', 'reviewSeen'];
+const DEVICE_KV = ['installId', 'licence', 'syncKey', 'hqEndorsed', 'deviceLocks', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'reportCloud', 'reportCloudAuth', 'reportCloudQueue', 'syncSeen', 'syncSeeded', 'syncParts', 'syncPartIds', 'expenseEngineerId', 'reviewOutbox', 'reviewClear', 'reviewSeen'];
 
 async function deriveKey(password, salt) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -31,7 +34,7 @@ async function deriveKey(password, salt) {
  * @param {string} password
  * @returns {Promise<Uint8Array>}
  */
-export async function encodeBackup(meta, blobs, password) {
+export async function encodeBackup(meta, blobs, password, version = FORMAT_VERSION) {
   if (!password) throw new Error('Set a backup password first.');
   let offset = 0;
   const index = blobs.map(({ data, ...rest }) => {
@@ -52,7 +55,7 @@ export async function encodeBackup(meta, blobs, password) {
   const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain));
   const out = new Uint8Array(4 + 1 + 16 + 12 + cipher.length);
   out.set(MAGIC, 0);
-  out[4] = FORMAT_VERSION;
+  out[4] = version;
   out.set(salt, 5);
   out.set(iv, 21);
   out.set(cipher, 33);
@@ -66,7 +69,7 @@ export function isBackupFile(bytes) {
 /** @returns {Promise<{meta: object, blobs: {data: Uint8Array}[]}>} */
 export async function decodeBackup(bytes, password) {
   if (!isBackupFile(bytes)) throw new Error('This isn’t a GrandJob Sanidrain backup file.');
-  if (bytes[4] > FORMAT_VERSION) throw new Error('This backup was made by a newer version of GrandJob Sanidrain. Update the app first.');
+  if (bytes[4] > DEMO_VERSION) throw new Error('This backup was made by a newer version of GrandJob Sanidrain. Update the app first.');
   const salt = bytes.slice(5, 21);
   const iv = bytes.slice(21, 33);
   const key = await deriveKey(password, salt);
@@ -134,6 +137,7 @@ export async function collectSnapshot(db, { includePhotos = true, appVersion = '
  */
 export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
   if (meta.app !== APP_ID) throw new Error(meta.app === 'grandjob' ? 'This backup is from the general GrandJob app, not GrandJob Sanidrain.' : 'This isn’t a GrandJob Sanidrain backup file.');
+  if (meta.demo) throw new Error('This is a demo file. It can’t replace real data.');
   const toBlob = (b) => {
     const { data, offset, length, type, ...rest } = b;
     return { ...rest, blob: new Blob([data], { type: type || 'application/octet-stream' }) };
@@ -143,6 +147,9 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
     await db.clear(['jobs', 'blobs', 'materials', 'movements', 'expenses', 'requests', 'events', 'tools', 'customers', 'contracts', 'jobsums', 'reviews']);
     const keepDevice = {};
     for (const k of DEVICE_KV) keepDevice[k] = await db.get(k);
+    // The stock history is now the backup's: read every sync file again, or records
+    // from files that haven't changed since would be missed.
+    delete keepDevice.syncSeen;
     await db.clear(['kv']);
     await db.bulkPut('jobs', meta.stores?.jobs || []);
     await db.bulkPut('materials', meta.stores?.materials || []);

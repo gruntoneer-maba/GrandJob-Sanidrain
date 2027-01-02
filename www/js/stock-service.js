@@ -1,5 +1,6 @@
 // Stock locations, van requests and the shared-folder sync, tied to storage.
-import { db, deviceInfo, SHARED } from './db.js';
+import { db, deviceInfo, SHARED, isDemo } from './db.js';
+import { demoAdapter } from './demo.js';
 import { settings } from './settings.js';
 import { computeStock, transferMoves, WAREHOUSE, vanId } from './stock.js';
 import {
@@ -82,6 +83,7 @@ export const onSyncChange = (fn) => { listeners.add(fn); return () => listeners.
 const notify = () => listeners.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
 
 export function syncConfigured(s) {
+  if (isDemo()) return true;
   if (!s.enabled || !s.provider) return false;
   if (s.provider === 'folder') return !!s.localFolder;
   if (s.provider === 'microsoft') return !!s.folder?.itemId;
@@ -110,6 +112,7 @@ export async function resolveFolder(provider, input) {
 }
 
 function adapterFor(s) {
+  if (isDemo()) return demoAdapter; // whatever the settings say: the demo never reaches a real folder
   const token = () => accessToken();
   if (s.provider === 'folder') return folderAdapter(window.GrandJobDesktop, s.localFolder);
   if (s.provider === 'microsoft') return oneDriveAdapter({ http: authedFetch, token, driveId: s.folder.driveId, itemId: s.folder.itemId });
@@ -246,11 +249,11 @@ export function runSync({ quiet = false } = {}) {
   running = (async () => {
     const s = await syncSettings();
     if (!syncConfigured(s)) return null;
-    if (s.provider !== 'folder' && !(await currentAuth())) {
+    if (!isDemo() && s.provider !== 'folder' && !(await currentAuth())) {
       await saveSyncSettings({ lastError: 'Sign in on this device to sync stock.' });
       return null;
     }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+    if (!isDemo() && typeof navigator !== 'undefined' && navigator.onLine === false) return null;
     try {
       if (!(await db.get('syncSeeded'))) { await db.seedEvents(); await db.set('syncSeeded', true); }
       const me = await deviceInfo();
@@ -273,6 +276,10 @@ export function runSync({ quiet = false } = {}) {
         current: (type, id) => db.getRec(SHARED[type], id),
         endorsed: () => endorsedIds(),
         locks: { merge: mergeLockRecords },
+        parts: { get: () => db.get('syncParts'), set: (v) => db.set('syncParts', v) },
+        partIds: { get: () => db.get('syncPartIds'), set: (v) => db.set('syncPartIds', v) },
+        eventIds: () => db.eventIds(),
+        getEvents: (ids) => db.getEvents(ids),
       });
       await addAlerts(result.alerts);
       if (result.locked !== wasLocked) notify(); // lock (or open) the screen now, before any reports are sent
@@ -283,7 +290,7 @@ export function runSync({ quiet = false } = {}) {
       } catch (e) { result.problems.push(`Reports for review: ${e.message || e}`); }
       await saveSyncSettings({
         lastSyncAt: new Date().toISOString(), lastError: result.problems.length ? result.problems.join('; ') : null,
-        lastResult: { imported: result.imported, devices: result.devices },
+        lastResult: { imported: result.imported, devices: result.devices, size: result.size, parts: result.parts, waiting: result.waiting },
       });
       return result;
     } catch (e) {

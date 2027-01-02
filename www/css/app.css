@@ -65,6 +65,8 @@ main { padding: 16px 14px calc(110px + var(--safe-bottom)); max-width: 720px; ma
   padding: 10px 14px; margin: -16px -14px 14px;
   font-size: 15px; background: var(--green-tint); color: var(--green-deep);
 }
+#demoBar { margin: 0; padding: calc(8px + var(--safe-top, 0px)) 14px 8px; flex-wrap: wrap; font-size: 14px; }
+#demoBar span { flex: 1 1 220px; }
 .sync.waiting { background: var(--amber-tint); color: #5C4300; }
 .sync.error { background: var(--red-tint); color: var(--red); }
 .sync span { flex: 1; }

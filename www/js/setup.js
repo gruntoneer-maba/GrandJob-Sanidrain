@@ -1,9 +1,10 @@
 // First launch: welcome, company setup wizard, or restore from a backup.
-import { db } from './db.js';
+import { db, isDemo } from './db.js';
+import { startDemo } from './demo.js';
 import { settings, DEFAULT_TERMS } from './settings.js';
 import { processLogo } from './images.js';
 import { chooseNewPin, savePin } from './admin-lock.js';
-import { h, $, $$, render, go, toast, uuid, sheet, askText, pickFile, friendlyError, formatBytes, ICON } from './ui.js';
+import { h, $, $$, render, go, toast, uuid, ask, sheet, askText, pickFile, friendlyError, formatBytes, ICON } from './ui.js';
 import { readBackupFile, restoreBackup } from './services.js';
 import { describeBackup } from './backup.js';
 import { formatDateTime } from './report.js';
@@ -240,6 +241,7 @@ function setupTerms() {
 // ---------------------------------------------------------------- restore (shared with Settings)
 
 export async function restoreFromFile({ fromWelcome = false, bytes = null, label = '' } = {}) {
+  if (isDemo()) { toast('Leave the demo first, then restore your backup.', 5000); return; }
   let data = bytes;
   if (!data) {
     const file = await pickFile('*/*');
@@ -257,6 +259,15 @@ export async function restoreFromFile({ fromWelcome = false, bytes = null, label
       toast(friendlyError(e));
       if (!/password/i.test(e.message || '')) return;
     }
+  }
+  if (decoded.meta.demo) {
+    if (!(await ask({ title: 'Open the demo?', text: 'It’s made-up data and opens separately. Your real data stays on this device, untouched, and doesn’t sync while the demo is open. Tap Leave demo at the top to go back.', ok: 'Open demo' }))) return;
+    try {
+      await startDemo(decoded.meta);
+      location.hash = '#/';
+      location.reload();
+    } catch (e) { toast(friendlyError(e)); }
+    return;
   }
   const info = describeBackup(decoded.meta);
   const mode = await sheet(`<h3>Restore this backup?</h3>
