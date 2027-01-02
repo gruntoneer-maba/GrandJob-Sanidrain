@@ -9,7 +9,7 @@ import json
 TEST_PUBLIC = "{\"kty\":\"EC\",\"x\":\"2A6GxWcxFg5QBA3upVIomhdFZ3YIXuyoYp2ZeTjxDgw\",\"y\":\"oL3lm7zcGeB_zxjeKkaSICFFLzLObaeRz-GS0EACEEY\",\"crv\":\"P-256\"}"
 TEST_PRIVATE = "{\"kty\":\"EC\",\"x\":\"2A6GxWcxFg5QBA3upVIomhdFZ3YIXuyoYp2ZeTjxDgw\",\"y\":\"oL3lm7zcGeB_zxjeKkaSICFFLzLObaeRz-GS0EACEEY\",\"crv\":\"P-256\",\"d\":\"W7I48EtZU9sCmayZbZE4LWyKCdaKuOWIC5sTMieEYPs\"}"
 
-KEY_JS = "export const LICENCE_PUBLIC_KEY = " + TEST_PUBLIC + ";\n"
+KEY_JS = "export const LICENCE_PUBLIC_KEYS = [" + TEST_PUBLIC + "];\n"
 
 SIGN_JS = """async ([jwk, id, name, hq]) => {
   const key = await crypto.subtle.importKey('jwk', JSON.parse(jwk), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);

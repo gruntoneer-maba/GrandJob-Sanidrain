@@ -49,7 +49,7 @@ async function newKey() {
 
 (async () => {
   const jwk = await newKey();
-  const publicJs = `export const LICENCE_PUBLIC_KEY = ${JSON.stringify({ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y })};\n`;
+  const publicJs = `export const LICENCE_PUBLIC_KEYS = ${JSON.stringify([{ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y }])};\n`;
   const browser = await chromium.launch();
   const context = async (opts = {}) => {
     const c = await browser.newContext({ viewport: { width: 400, height: 860 }, locale: 'en-IE', permissions: ['clipboard-read', 'clipboard-write'], ...opts });
