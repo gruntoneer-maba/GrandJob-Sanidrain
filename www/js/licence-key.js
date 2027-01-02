@@ -10,4 +10,11 @@ export const LICENCE_PUBLIC_KEYS = [
     x: 'rSYt5Ob-W-bODLrltw1Bhrpnjm11h12sMPB-cOpBrmM',
     y: 'iFTemry4u788FFkU9zIJ2MdUGv1PTOT-XsvI_yy3jfs',
   },
+  // January 2027, made by the owner in Licensing-GrandJobSanidrain.
+  {
+    kty: 'EC',
+    crv: 'P-256',
+    x: 'v85iycz5q6fl33JXKfuWz4l42Sz_2eDCTRKA_F9So9E',
+    y: 'f2oYL4s-4-42fOcXJ6Em2BamrE08IPpzYauVMLUa-ck',
+  },
 ];
