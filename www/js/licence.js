@@ -15,7 +15,7 @@
 // that records signed with that key come from HQ. One person can have several
 // HQ devices (a phone and a PC): one code each, with the same name.
 import { db } from './db.js';
-import { LICENCE_PUBLIC_KEY } from './licence-key.js';
+import { LICENCE_PUBLIC_KEYS } from './licence-key.js';
 import { makeDeviceKey } from './stock-sync.js';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // no I, L, O, U
@@ -36,11 +36,13 @@ const b64urlToBytes = (s) => {
   return Uint8Array.from(b, (c) => c.charCodeAt(0));
 };
 
-let keyPromise = null;
-const publicKey = (jwk) => {
-  if (jwk) return crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-  keyPromise ||= crypto.subtle.importKey('jwk', LICENCE_PUBLIC_KEY, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-  return keyPromise;
+const importKey = (jwk) => crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+let keysPromise = null;
+/** The keys a code may be signed with: the app's own, or the one(s) given by a test. */
+const publicKeys = (jwk) => {
+  if (jwk) return Promise.all([jwk].flat().map(importKey));
+  keysPromise ||= Promise.all(LICENCE_PUBLIC_KEYS.map(importKey));
+  return keysPromise;
 };
 
 /**
@@ -54,8 +56,10 @@ export async function checkCode(code, installId, { now = new Date(), jwk, ignore
   if (parts.length !== 3 || parts[0] !== 'SD1') return { ok: false, reason: 'That isn’t a GrandJob Sanidrain activation code. Paste the whole code.' };
   let payload;
   try {
-    const valid = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await publicKey(jwk),
-      b64urlToBytes(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+    const sig = b64urlToBytes(parts[2]);
+    const signed = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+    let valid = false;
+    for (const key of await publicKeys(jwk)) valid ||= await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, signed);
     if (!valid) return { ok: false, reason: 'This code isn’t valid. Ask for a new one.' };
     payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[1])));
   } catch {

@@ -3,7 +3,7 @@
 // Code format (checked by GrandJob in www/js/licence.js):
 //   SD1.<base64url JSON payload>.<base64url ECDSA P-256 signature>
 //   payload { i: install ID, n: name, t: issued date, x?: expiry date, r?: 'hq' }
-import { LICENCE_PUBLIC_KEY } from './licence-key.js';
+import { LICENCE_PUBLIC_KEYS } from './licence-key.js';
 
 const ALG = { name: 'ECDSA', namedCurve: 'P-256' };
 const SIGN = { name: 'ECDSA', hash: 'SHA-256' };
@@ -30,9 +30,9 @@ export const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getM
 /**
  * Reads a private key given as a JWK (object or JSON text), PEM or raw PKCS#8.
  * Returns a plain private JWK, or throws Error('not-a-key' | 'wrong-key').
- * Only the key that GrandJob trusts is accepted.
+ * Only a key that GrandJob trusts (or `trusted`) is accepted.
  */
-export async function readPrivateKey(input, publicJwk = LICENCE_PUBLIC_KEY) {
+export async function readPrivateKey(input, trusted = LICENCE_PUBLIC_KEYS) {
   let jwk;
   try {
     let v = input;
@@ -44,7 +44,8 @@ export async function readPrivateKey(input, publicJwk = LICENCE_PUBLIC_KEY) {
     jwk = { kty: 'EC', crv: 'P-256', x: v.x, y: v.y, d: v.d };
     await importSigningKey(jwk);
   } catch { throw new Error('not-a-key'); }
-  if (jwk.x !== publicJwk.x || jwk.y !== publicJwk.y) throw new Error('wrong-key');
+  const publicJwk = [trusted].flat().find((k) => k.x === jwk.x && k.y === jwk.y);
+  if (!publicJwk) throw new Error('wrong-key');
   // Prove the private half really belongs to that public half.
   if (!await signs(await importSigningKey(jwk), publicJwk)) throw new Error('wrong-key');
   return jwk;
@@ -61,7 +62,7 @@ export async function newPrivateKey() {
 export const publicHalf = ({ x, y }) => ({ kty: 'EC', crv: 'P-256', x, y });
 export const publicKeyText = ({ x, y }) => `GJKEY1.${x}.${y}`;
 /** Does this copy of the app know GrandJob accepts this key? */
-export const grandJobKnows = ({ x, y }) => x === LICENCE_PUBLIC_KEY.x && y === LICENCE_PUBLIC_KEY.y;
+export const grandJobKnows = ({ x, y }) => LICENCE_PUBLIC_KEYS.some((k) => k.x === x && k.y === y);
 
 /** A signing key that can't be read back out of the browser. */
 export const importSigningKey = (jwk) => crypto.subtle.importKey('jwk', jwk, ALG, false, ['sign']);
@@ -77,7 +78,7 @@ async function signs(key, publicJwk) {
  * Makes an activation code and checks it with the matching public key.
  * Throws Error('bad-id' | 'no-name' | 'bad-expiry' | 'wrong-key').
  */
-export async function makeCode(key, { id, name, hq = false, expires = '' }, { today = localDate(), publicJwk = LICENCE_PUBLIC_KEY } = {}) {
+export async function makeCode(key, { id, name, hq = false, expires = '' }, { today = localDate(), publicJwk }) {
   const i = parseInstallId(id);
   if (!i) throw new Error('bad-id');
   const n = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 80);

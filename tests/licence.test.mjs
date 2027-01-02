@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkCode, newInstallId, normaliseId } from '../www/js/licence.js';
-import { LICENCE_PUBLIC_KEY } from '../www/js/licence-key.js';
+import { LICENCE_PUBLIC_KEYS } from '../www/js/licence-key.js';
 
 const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
 
@@ -47,8 +47,20 @@ test('codes for another device, expired, tampered or self-signed are refused', a
   assert.equal((await checkCode(code, 'ABCDE-FGH12')).ok, false);
 });
 
-test('the app carries only a public key', () => {
-  assert.deepEqual(Object.keys(LICENCE_PUBLIC_KEY).sort(), ['crv', 'kty', 'x', 'y']);
+test('the app carries only public keys, all usable, and keeps the first one', async () => {
+  for (const k of LICENCE_PUBLIC_KEYS) {
+    assert.deepEqual(Object.keys(k).sort(), ['crv', 'kty', 'x', 'y']);
+    await crypto.subtle.importKey('jwk', k, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  }
+  assert.equal(LICENCE_PUBLIC_KEYS[0].x, 'rSYt5Ob-W-bODLrltw1Bhrpnjm11h12sMPB-cOpBrmM', 'removing it locks out devices activated in 2026');
+});
+
+test('codes from the old key and the new key both work, others don’t', async () => {
+  const [old, fresh, other] = [await keys(), await keys(), await keys()];
+  const jwk = [old.jwk, fresh.jwk];
+  const p = { i: 'ABCDE-FGH12', n: 'Van 3', t: '2027-01-02' };
+  for (const k of [old, fresh]) assert.equal((await checkCode(await makeCode(k.priv, p), p.i, { jwk })).ok, true);
+  assert.equal((await checkCode(await makeCode(other.priv, p), p.i, { jwk })).ok, false);
 });
 
 test('HQ codes: tied to the device signing key, one person on several devices', async () => {
