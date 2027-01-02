@@ -2,7 +2,11 @@
 export const TEXT = {
   en: {
     newCode: 'New code', codes: 'Codes', settings: 'Settings', help: 'Help', lock: 'Lock', back: 'Back',
-    setupTitle: 'Add your licensing key', setupIntro: 'This app makes activation codes for GrandJob Sanidrain. It needs your private licensing key once. The key stays on this device, encrypted with a password you choose.',
+    setupTitle: 'Add your licensing key', setupIntro: 'This app makes activation codes for GrandJob Sanidrain. Create a licensing key, or bring the one you have. It stays on this device, encrypted with a password you choose.',
+    newKey: 'Create a new key', newKeyHint: 'For a first setup, or if the old key is lost.', newKeyPassword: 'This password protects the new key on this device and in its backups.', createKey: 'Create the key',
+    keyMade: 'Your new key is ready', keyMadeBackup: 'Do this now. If you lose this device without a backup, the key is gone and GrandJob needs another new one. Keep the file in two places, such as Google Drive and your PC.',
+    publicKey: 'Public key', sendPublic: 'Send the public key', sendPublicHint: 'GrandJob has to be updated with this public key before it accepts codes from this app. It’s safe to send: nobody can make codes with it.', done: 'Done',
+    keyPending: 'Codes from this new key work only once GrandJob has been updated to accept it. The public key to send is under Settings.',
     fromMaker: 'Use my Code Maker file', fromMakerHint: 'The file Sanidrain-Activation-Code-Maker.html that you use now.',
     fromBackup: 'Restore a backup', fromBackupHint: 'A backup file made by this app on another device.',
     fromKey: 'Paste the private key', fromKeyHint: 'The key itself, as JWK or PEM text.',
@@ -37,7 +41,11 @@ export const TEXT = {
   },
   ro: {
     newCode: 'Cod nou', codes: 'Coduri', settings: 'Setări', help: 'Ajutor', lock: 'Blochează', back: 'Înapoi',
-    setupTitle: 'Adaugă cheia de licențiere', setupIntro: 'Această aplicație creează coduri de activare pentru GrandJob Sanidrain. Are nevoie o singură dată de cheia ta privată. Cheia rămâne pe acest dispozitiv, criptată cu o parolă aleasă de tine.',
+    setupTitle: 'Adaugă cheia de licențiere', setupIntro: 'Această aplicație creează coduri de activare pentru GrandJob Sanidrain. Creează o cheie de licențiere sau adu-o pe cea pe care o ai. Ea rămâne pe acest dispozitiv, criptată cu o parolă aleasă de tine.',
+    newKey: 'Creează o cheie nouă', newKeyHint: 'Pentru prima configurare sau dacă ai pierdut cheia veche.', newKeyPassword: 'Această parolă protejează cheia nouă pe acest dispozitiv și în copiile de rezervă.', createKey: 'Creează cheia',
+    keyMade: 'Cheia nouă este gata', keyMadeBackup: 'Fă asta acum. Dacă pierzi dispozitivul fără o copie de rezervă, cheia dispare și GrandJob va avea nevoie de alta nouă. Păstrează fișierul în două locuri, de exemplu în Google Drive și pe PC.',
+    publicKey: 'Cheia publică', sendPublic: 'Trimite cheia publică', sendPublicHint: 'GrandJob trebuie actualizat cu această cheie publică înainte să accepte codurile din această aplicație. Poate fi trimisă fără risc: nimeni nu poate crea coduri cu ea.', done: 'Gata',
+    keyPending: 'Codurile create cu această cheie nouă funcționează doar după ce GrandJob este actualizat să o accepte. Cheia publică de trimis este în Setări.',
     fromMaker: 'Folosește fișierul Code Maker', fromMakerHint: 'Fișierul Sanidrain-Activation-Code-Maker.html pe care îl folosești acum.',
     fromBackup: 'Restaurează o copie de rezervă', fromBackupHint: 'Un fișier creat de această aplicație pe alt dispozitiv.',
     fromKey: 'Lipește cheia privată', fromKeyHint: 'Cheia propriu-zisă, ca text JWK sau PEM.',

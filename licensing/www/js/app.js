@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { t, setLang, getLang, TEXT } from './i18n.js';
 import { store } from './store.js';
 import { createVault, isBackup, MIN_PASSWORD } from './vault.js';
-import { makeCode, parseInstallId, readPrivateKey, localDate } from './codes.js';
+import { makeCode, parseInstallId, readPrivateKey, localDate, publicKeyText, grandJobKnows } from './codes.js';
 import { shareText, copyText, saveFile, canShare } from './native.js';
 
 const LOCK_MS = 5 * 60 * 1000;
@@ -76,10 +76,11 @@ const hero = (title) => `<img class="logo" src="img/icon.png" alt="" width="88" 
 function viewSetup() {
   const option = (id, title, hint, main) => `<button class="option${main ? ' main' : ''}" id="${id}"><b>${h(t(title))}</b><span>${h(t(hint))}</span></button>`;
   plain(`${hero(t('setupTitle'))}<p>${h(t('setupIntro'))}</p>
-    ${option('maker', 'fromMaker', 'fromMakerHint', true)}${option('backup', 'fromBackup', 'fromBackupHint')}${option('paste', 'fromKey', 'fromKeyHint')}
+    ${option('fresh', 'newKey', 'newKeyHint', true)}${option('maker', 'fromMaker', 'fromMakerHint')}${option('backup', 'fromBackup', 'fromBackupHint')}${option('paste', 'fromKey', 'fromKeyHint')}
     ${error}<p class="langs">${languageButtons()}</p>`);
   bindLanguage(viewSetup);
   const fail = (e) => { const el = $('.error'); el.textContent = message(e); el.hidden = false; };
+  $('#fresh').onclick = () => viewNewPassword(null);
   $('#maker').onclick = async () => {
     const text = await pickFile();
     if (text === null) return;
@@ -124,12 +125,31 @@ function viewPaste() {
   onSubmit($('form'), async () => viewNewPassword(await readPrivateKey($('#key').value)));
 }
 
+/** `key` is an imported key, or null to make a new one. */
 function viewNewPassword(key) {
-  plain(`<h1>${h(t('choosePassword'))}</h1><p class="good">${h(t('keyFound'))}</p><form>
+  plain(`<h1>${h(t('choosePassword'))}</h1>${key ? `<p class="good">${h(t('keyFound'))}</p>` : `<p>${h(t('newKeyPassword'))}</p>`}<form>
     ${password('pw', t('password'), { fresh: true, hint: t('passwordHint', { n: MIN_PASSWORD }) })}${password('pw2', t('repeat'), { fresh: true })}
-    ${error}<button class="btn main" type="submit">${h(t('saveKey'))}</button></form>`, { back: viewSetup });
-  onSubmit($('form'), async () => { await vault.create(key, newPassword()); opened(); });
+    ${error}<button class="btn main" type="submit">${h(t(key ? 'saveKey' : 'createKey'))}</button></form>`, { back: viewSetup });
+  onSubmit($('form'), async () => { await vault.create(key, newPassword()); if (key) opened(); else viewKeyMade(); });
   $('#pw').focus();
+}
+
+const publicKeyBlock = () => `<p class="code mono" id="pub">${h(publicKeyText(vault.publicKey()))}</p>${actions()}`;
+const saveBackup = async () => {
+  try { await saveFile(await vault.backup(), `Licensing-GrandJobSanidrain-${localDate()}.gjlicensing`); } catch (e) { toast(message(e)); }
+};
+
+/** Right after making a new key: back it up, and send its public half. */
+function viewKeyMade() {
+  used = Date.now();
+  plain(`<h1>${h(t('keyMade'))}</h1>
+    <section><h2>1. ${h(t('makeBackup'))}</h2><p>${h(t('keyMadeBackup'))}</p><button class="btn main" id="save">${h(t('makeBackup'))}</button></section>
+    <section><h2>2. ${h(t('sendPublic'))}</h2><p>${h(t('sendPublicHint'))}</p>${publicKeyBlock()}</section>
+    <button class="btn" id="done">${h(t('done'))}</button>`);
+  $('#save').onclick = saveBackup;
+  bindActions(app, publicKeyText(vault.publicKey()));
+  $('#done').onclick = opened;
+  window.scrollTo(0, 0);
 }
 
 function viewRestore(text) {
@@ -162,7 +182,7 @@ function shell(page, body) {
 }
 
 function viewNew() {
-  shell('new', `<form>
+  shell('new', `${grandJobKnows(vault.publicKey()) ? '' : `<p class="note">${h(t('keyPending'))}</p>`}<form>
     ${field('id', t('installId'), '<textarea id="id" rows="2" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB1CD-EFG2H"></textarea>', t('installIdHint'))}
     ${field('name', t('name'), '<input id="name" maxlength="80" autocomplete="off">', t('nameHint'))}
     <div class="field check"><label><input type="checkbox" id="hq"> ${h(t('hq'))}</label><p class="hint">${h(t('hqHint'))}</p></div>
@@ -171,7 +191,7 @@ function viewNew() {
   // Tidy a pasted message down to the ID it holds.
   $('#id').onchange = (e) => { const id = parseInstallId(e.target.value); if (id) e.target.value = id; };
   onSubmit($('form'), async () => {
-    const entry = await makeCode(vault.signingKey(), { id: $('#id').value, name: $('#name').value, hq: $('#hq').checked, expires: $('#expires').value });
+    const entry = await makeCode(vault.signingKey(), { id: $('#id').value, name: $('#name').value, hq: $('#hq').checked, expires: $('#expires').value }, { publicJwk: vault.publicKey() });
     await vault.add(entry);
     if (vault.unlocked()) viewCode(entry);
   });
@@ -235,6 +255,7 @@ function viewSettings() {
     <section><h2>${h(t('language'))}</h2>${languageButtons()}</section>
     <section><h2>${h(t('theme'))}</h2>${['auto', 'light', 'dark'].map((v) => choice('theme', v, t(v), theme() === v)).join('')}</section>
     <section><h2>${h(t('backup'))}</h2><p>${h(t('backupHint'))}</p><button class="btn main" id="save">${h(t('makeBackup'))}</button></section>
+    <section id="public"><h2>${h(t('publicKey'))}</h2><p>${h(t('sendPublicHint'))}</p>${publicKeyBlock()}</section>
     <section><h2>${h(t('changePassword'))}</h2><form id="change">${password('old', t('currentPassword'))}${password('pw', t('newPassword'), { fresh: true, hint: t('passwordHint', { n: MIN_PASSWORD }) })}${password('pw2', t('repeat'), { fresh: true })}
       ${error}<button class="btn" type="submit">${h(t('change'))}</button></form></section>
     <section><h2>${h(t('erase'))}</h2><p>${h(t('eraseHint'))}</p><form id="erase">${password('erasePw', t('password'))}${error}<button class="btn danger" type="submit">${h(t('eraseBtn'))}</button></form></section>
@@ -242,9 +263,8 @@ function viewSettings() {
       <p>${h(t('credit', { author: CONFIG.AUTHOR, client: CONFIG.MADE_FOR }))}<br>${h(t('rights', { year: 2026, author: CONFIG.AUTHOR }))}<br>${h(t('oss'))}</p></section>`);
   bindLanguage(viewSettings);
   app.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { localStorage.setItem('theme', b.dataset.theme); applyTheme(); viewSettings(); }; });
-  $('#save').onclick = async () => {
-    try { await saveFile(await vault.backup(), `Licensing-GrandJobSanidrain-${localDate()}.gjlicensing`); } catch (e) { toast(message(e)); }
-  };
+  $('#save').onclick = saveBackup;
+  bindActions($('#public'), publicKeyText(vault.publicKey()));
   onSubmit($('#change'), async () => {
     await vault.changePassword($('#old').value, newPassword());
     $('#change')?.reset();

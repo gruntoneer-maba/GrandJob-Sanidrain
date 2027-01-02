@@ -72,6 +72,41 @@ async function newKey() {
     await p.waitForSelector('#pw2');
     await p.context().close();
   }
+  // A new key made in the app: backup, public key, codes, restore.
+  {
+    const p = await (await context()).newPage();
+    await p.goto(APP);
+    await p.click('#fresh');
+    await p.fill('#pw', PW);
+    await p.fill('#pw2', PW);
+    await p.click('button[type=submit]');
+    await p.waitForSelector('#pub');
+    await shot(p, '0-new-key');
+    const pub = (await p.innerText('#pub')).trim();
+    assert.match(pub, /^GJKEY1\.[\w-]{43}\.[\w-]{43}$/);
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#save')]);
+    const saved = path.join(tmp, 'new-key.gjlicensing');
+    await dl.saveAs(saved);
+    await p.click('#done');
+    await p.waitForSelector('.note');
+    await p.fill('#id', 'AB1CD-EFG2H');
+    await p.fill('#name', 'Van 3');
+    await p.click('button[type=submit]');
+    const code = (await p.innerText('#code')).trim();
+    const check = (key) => p.evaluate(async ([c, k]) => (await (await import('/www/js/licence.js')).checkCode(c, 'AB1CD-EFG2H', { jwk: k })).ok, [code, key]);
+    const [, x, y] = pub.split('.');
+    assert.equal(await check({ kty: 'EC', crv: 'P-256', x, y }), true);
+    assert.equal(await check(undefined), false);
+    const q = await (await context()).newPage();
+    await q.goto(APP);
+    await choose(q, '#backup', saved);
+    await q.fill('#pw', PW);
+    await q.click('button[type=submit]');
+    await q.click('nav a[href="#settings"]');
+    assert.equal((await q.innerText('#pub')).trim(), pub);
+    await p.context().close();
+    await q.context().close();
+  }
   const c = await context();
   const p = await c.newPage();
   await p.goto(APP);
