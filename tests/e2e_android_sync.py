@@ -1,7 +1,7 @@
 """Stock sync set-up on Android, from a company backup made on a Windows PC.
 Android is faked: a Capacitor bridge with the folder calls of GrandJobNativePlugin.
 Run e2e_app.py first (writes the backup)."""
-import base64, os, re
+import base64, json, os, re
 from playwright.sync_api import sync_playwright, expect
 from licence_helper import use_test_key, activate
 
@@ -11,6 +11,7 @@ SHOTS = os.path.join(OUT, 'shots')
 PIN = '482915'
 FOLDER, TMP, errors = {}, {}, []
 clock = [0]
+READS, STALE = [], [False]
 
 
 def native(op, a):
@@ -18,8 +19,11 @@ def native(op, a):
     elif op == 'appendFile': TMP[a['path']] += base64.b64decode(a['data'])
     elif op == 'deleteFile': TMP.pop(a['path'], None)
     elif op == 'getUri': return {'uri': 'file:///' + a['path']}
-    elif op == 'listFolder': return {'files': [{'name': n, 'modified': f['modified']} for n, f in FOLDER.items()]}
-    elif op == 'readFolderFile': return {'text': FOLDER[a['name']]['text']}
+    elif op == 'listFolder': return {'files': [{'id': 'doc/' + n, 'name': n, 'size': '1', 'modified': f['modified']} for n, f in FOLDER.items()]}
+    elif op == 'readFolderFile':
+        assert a['id'] == 'doc/' + a['name'] and a['size'], a
+        READS.append(a['name'])
+        return {'text': FOLDER[a['name']]['text'], 'stale': STALE[0]}
     elif op == 'writeToFolder':
         assert a['exactName'] and a['mimeType'] == 'application/json', a
         clock[0] += 1
@@ -91,7 +95,7 @@ with sync_playwright() as p:
     # Backing out of the picker changes nothing; choosing a folder connects
     pg.click('#pickFolder')
     expect(pg.locator('#pickFolder')).to_have_text('Choose folder')
-    pg.evaluate("window.pick = 'content://org.nextcloud.documents/tree/1'")
+    pg.evaluate("window.pick = 'content://com.dropbox.android.documents/tree/1'")
     pg.click('#pickFolder')
     expect(pg.locator('#toast')).to_contain_text('1 device in the folder', timeout=10000)
     expect(pg.locator('#conn')).to_contain_text('GrandJob Stock')
@@ -99,6 +103,16 @@ with sync_playwright() as p:
     assert not [t for t in TMP if 'stock-' in t], TMP.keys()
     pg.click('#syncNow2')
     expect(pg.locator('#toast')).to_have_text(re.compile('up to date|Synced'), timeout=10000)
+
+    # A file another device adds is read; one that may be an older copy is read again next time
+    FOLDER['hqpc.gjsync.json'] = {'modified': '5:5', 'text': json.dumps({'format': 1, 'app': 'grandjob-sanidrain', 'deviceId': 'hqpc', 'deviceName': 'HQ PC', 'events': []})}
+    for stale, reads in ((True, 1), (False, 2), (False, 2)):
+        STALE[0] = stale
+        pg.evaluate("document.getElementById('toast').textContent = ''")
+        pg.click('#syncNow2')
+        expect(pg.locator('#toast')).to_have_text(re.compile('up to date|Synced'), timeout=10000)
+        assert READS.count('hqpc.gjsync.json') == reads, READS
+    expect(pg.locator('body')).to_contain_text('2 devices in the folder')
 
     # A folder only on the phone: connects, with a warning
     pg.evaluate("window.pick = 'content://com.android.externalstorage.documents/tree/primary%3AStock'")

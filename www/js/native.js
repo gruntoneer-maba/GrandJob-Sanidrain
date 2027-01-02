@@ -193,7 +193,7 @@ export function folderBridge() {
   };
   return {
     listFolder: ({ folder }) => call(async () => (await Native().listFolder({ uri: folder })).files),
-    readFolderFile: ({ folder, name }) => call(async () => (await Native().readFolderFile({ uri: folder, name })).text),
+    readFolderFile: ({ folder, name, id, size }) => call(() => Native().readFolderFile({ uri: folder, name, id, size })),
     writeToFolder: ({ folder, fileName, bytes }) => call(async () => {
       const tmp = `share/stock-${Date.now()}.tmp`;
       const path = await writeFile(bytes, tmp);

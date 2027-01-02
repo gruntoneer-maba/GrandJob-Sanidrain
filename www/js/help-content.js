@@ -511,7 +511,7 @@ To count stock per van, see [[vans|Warehouse and vans]]. To keep the same stock 
     title: 'Sharing stock between devices',
     summary: 'How stock sync works, setting it up for HQ and engineers, and fixing problems.',
     body: `
-Stock sync keeps the stock list, stock figures and van requests the same on every phone, tablet and PC in the company. It works through **one shared folder**. Phones sign in to the cloud service, and Windows PCs use its synced folder. The Microsoft 365 and Dropbox sign-ins only appear on phones once they are set up for this edition.
+Stock sync keeps the stock list, stock figures and van requests the same on every phone, tablet and PC in the company. It works through **one shared folder**. Phones pick it from a cloud app such as Dropbox, or sign in to Google Drive. Windows PCs use the synced folder. The Microsoft 365 and Dropbox sign-ins only appear on phones once they are set up for this edition.
 
 ## How it works
 
@@ -550,9 +550,9 @@ When GrandJob Sanidrain opens, a few seconds after any stock change, every 5 min
 
 **Windows PCs:** choose **A synced folder on this PC** and pick the same folder inside OneDrive, Google Drive or Dropbox for desktop. No sign-in is needed.
 
-**If HQ set it up on a PC:** the backup can't carry the PC's folder to a phone. On each phone, choose the cloud service, sign in and connect the same folder.
+**If HQ set it up on a PC:** the backup can't carry the PC's folder to a phone. On each phone, connect the same folder as below.
 
-**A folder on this device (Android):** for cloud apps that offer folders in Android's picker, such as Nextcloud, or a folder that a sync app copies to the shared one. Google Drive and Dropbox don't offer their folders there, so sign in to them instead.
+**A folder from a cloud app (Android):** install the cloud app, such as Dropbox, and sign in to it. Accept the shared folder there first. Then tap **Choose folder**, open the menu (☰), tap the cloud app, open the stock folder and tap **Use this folder**. If the app isn't in the menu, it doesn't offer folders: for Google Drive, use the **Google Drive** choice instead.
 
 To change your mind, tap another choice. **Don't share** keeps stock on this device only.
 
@@ -668,7 +668,7 @@ Every backup then updates the same file in each place. Most cloud services keep 
 Choose where signed PDFs should go:
 
 - **Google Drive (sign in with Google), on Android:** sign in once. Reports go into a **Sanidrain reports** folder in My Drive. To use a folder the whole office can see, tap **Use a shared Google Drive folder…** and paste the folder's link.
-- **A folder from another cloud app, on Android:** for apps that offer folders in the picker, such as Nextcloud or OneDrive.
+- **A folder from another cloud app, on Android:** for apps that offer folders in the picker, such as Dropbox, Nextcloud or OneDrive.
 - **A synced cloud folder, on Windows:** any folder in Google Drive, OneDrive, Dropbox, iCloud Drive or Box Drive.
 
 From then on, each signed survey and job report is saved there automatically as a PDF. Tick or untick **Signed site surveys** and **Signed job reports** to choose which. If there's no signal, the PDF waits and is sent the next time the app is opened. You can also tap **Send waiting PDFs now**. Each report also has a **Save to…** button to send it again.
@@ -867,7 +867,7 @@ GrandJob Sanidrain uses Dropbox only for stock sync: to read and write small fil
 
 ## Windows PCs
 
-On PCs, GrandJob Sanidrain can use the folder through the Dropbox desktop app instead (choose **A synced folder on this PC**), with no sign-in.
+On Android phones, choose **A folder from a cloud app** and pick the stock folder in the Dropbox app. On PCs, GrandJob Sanidrain can use the folder through the Dropbox desktop app instead (choose **A synced folder on this PC**), with no sign-in.
 
 ## Removing access
 

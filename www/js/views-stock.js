@@ -207,7 +207,7 @@ export async function viewStockSync() {
     ['google', 'Google Drive (beta)', 'My Drive or a shared drive. Beta: limited to the first 100 people to sign in'],
     ['dropbox', 'Dropbox', 'A shared Dropbox folder'],
     ...(desktop ? [['folder', 'A synced folder on this PC', 'OneDrive, Google Drive or Dropbox for desktop']]
-      : [['folder', 'A folder on this device', 'One that a cloud or sync app keeps up to date'],
+      : [['folder', 'A folder from a cloud app', 'Dropbox, Nextcloud or another app on this device'],
         ['', 'Don’t share', 'Stock stays on this device only']]),
   // Microsoft 365 and Dropbox need app registrations; they stay hidden until set up in config.js.
   ].filter(([id]) => !id || id === 'folder' || id === 'google' || providerReady(id) || s.provider === id);
@@ -246,7 +246,7 @@ export async function viewStockSync() {
         <h2>${chosen === 'folder' ? 'Synced folder' : `${h(PROVIDERS[chosen].name)}`}</h2>
         ${chosen === 'folder' ? `
           <p class="hint">${desktop ? 'Pick the shared folder inside OneDrive, Google Drive or Dropbox on this PC (for SharePoint: “Sync” or “Add shortcut to My files” first).'
-            : 'Pick the shared stock folder. Apps that offer folders, such as Nextcloud, are in the picker’s menu (☰). Google Drive and Dropbox don’t offer theirs there. A plain folder on the device only works if a sync app copies it to the shared one.'}</p>
+            : 'Open the picker’s menu (☰), tap your cloud app, such as Dropbox, and pick the shared stock folder. If the app isn’t in the menu, it has to be installed and signed in first. A plain folder on the device only works if a sync app copies it to the shared one.'}</p>
           <p>${localFolder ? `<strong>${h(localFolder)}</strong>` : 'No folder chosen.'}</p>
           <button class="btn" id="pickFolder">${localFolder ? 'Choose another folder' : 'Choose folder'}</button>`
         : `

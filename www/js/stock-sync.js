@@ -437,7 +437,12 @@ async function ok(res, what) {
 export function folderAdapter(bridge, folder) {
   return {
     list: () => bridge.listFolder({ folder }),
-    read: (f) => bridge.readFolderFile({ folder, name: f.name }),
+    async read(f) {
+      const r = await bridge.readFolderFile({ folder, name: f.name, id: f.id, size: f.size });
+      if (typeof r === 'string') return r;
+      if (r.stale) f.modified = ''; // perhaps an older copy: use it, but read the file again next round
+      return r.text;
+    },
     write: (name, text) => bridge.writeToFolder({ folder, fileName: name, bytes: new TextEncoder().encode(text) }),
   };
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeStock, transferMoves, locations, jobLocation, vanId, WAREHOUSE } from '../www/js/stock.js';
 import {
-  syncOnce, FILE_SUFFIX, oneDriveAdapter, googleDriveAdapter, dropboxAdapter, graphShareId, googleFolderId, dropboxArg, dropboxPathRoot, cleanEvents,
+  syncOnce, FILE_SUFFIX, oneDriveAdapter, googleDriveAdapter, dropboxAdapter, folderAdapter, graphShareId, googleFolderId, dropboxArg, dropboxPathRoot, cleanEvents,
 } from '../www/js/stock-sync.js';
 import { pkceChallenge, buildAuthUrl, parseRedirect } from '../www/js/cloud-auth.js';
 
@@ -150,6 +150,14 @@ test('Google Drive adapter creates then updates its file', async () => {
   assert.ok(calls.find((c) => c.method === 'PATCH').url.includes('/files/new1?uploadType=media'));
   assert.equal(googleFolderId('https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp?usp=sharing'), '1AbCdEfGhIjKlMnOp');
   assert.throws(() => googleFolderId('hello'));
+});
+
+test('folder adapter: a file that may be an older copy is read again next round', async () => {
+  const files = { a: { text: 'A', stale: true }, b: { text: 'B', stale: false }, c: 'C' }; // c: Windows gives plain text
+  const a = folderAdapter({ readFolderFile: async ({ name }) => files[name] }, 'content://x');
+  const list = ['a', 'b', 'c'].map((name) => ({ name, modified: '1:1' }));
+  assert.deepEqual(await Promise.all(list.map((f) => a.read(f))), ['A', 'B', 'C']);
+  assert.deepEqual(list.map((f) => f.modified), ['', '1:1', '1:1']);
 });
 
 test('Dropbox adapter', async () => {

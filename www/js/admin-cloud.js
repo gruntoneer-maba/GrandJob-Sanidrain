@@ -54,7 +54,7 @@ export async function adminCloud() {
             ${desktop ? '<button class="btn block" id="pickFolder">Choose a synced cloud folder</button>' : ''}
             ${app && !desktop ? `<button class="btn block" id="pickGoogle">Google Drive (sign in with Google)</button>
               <button class="btn block" id="pickTree">A folder from another cloud app</button>
-              <p class="hint">“Another cloud app” works with apps that offer folders in the picker, such as Nextcloud, OneDrive or a work file server. Google Drive is easiest with the button above.</p>` : ''}
+              <p class="hint">“Another cloud app” works with apps that offer folders in the picker, such as Dropbox, Nextcloud, OneDrive or a work file server. Google Drive is easiest with the button above.</p>` : ''}
             ${!app ? '<p class="hint">Works in the Android and Windows apps.</p>' : ''}
           </div>`
         : `<dl class="kv">

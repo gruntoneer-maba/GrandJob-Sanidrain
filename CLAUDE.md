@@ -68,7 +68,9 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
 - **Provider `folder`** works on Windows (a path) and Android (a `content:` address from the
   system folder picker); `folderBridge()` in `native.js` gives both the same calls. Setup
   backups made on a PC carry `provider: 'folder'` to phones, so that choice must work there.
-  Google Drive and Dropbox's Android apps don't offer folders in the picker: phones sign in.
+  Dropbox's Android app offers its folders there (the user checked on a phone, 2027-01-02).
+  Cloud apps can answer with an old list or file: `children()` in the plugin waits for the real
+  list, and a file whose size doesn't match the list is read again next round (`stale`).
 - **History files** (`sync-parts.js`): when a device's file passes 4 MB, its oldest
   events move, unchanged and still signed, into `<deviceId>.a0001.gjsync.json`, `.a0002`…
   Other devices read each one once. **Never replace old events with a total**: devices
