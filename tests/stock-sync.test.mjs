@@ -167,6 +167,11 @@ test('Dropbox adapter', async () => {
   assert.equal(up.headers['Dropbox-API-Path-Root'], undefined);
 });
 
+test('Dropbox: a missing folder gets a plain message', async () => {
+  const http = async () => ({ ok: false, status: 409, text: async () => '{"error_summary":"path/not_found/"}' });
+  await assert.rejects(dropboxAdapter({ http, token: async () => 'D', path: 'Stok' }).list(), /no folder “\/Stok” in this Dropbox/);
+});
+
 test('Dropbox team space uses the team root', async () => {
   assert.equal(dropboxPathRoot({ '.tag': 'user', root_namespace_id: '7', home_namespace_id: '7' }), '');
   const root = dropboxPathRoot({ '.tag': 'team', root_namespace_id: '9001', home_namespace_id: '7' });

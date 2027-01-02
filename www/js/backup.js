@@ -163,7 +163,7 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
   } else {
     const setup = Object.fromEntries(Object.entries(kv).filter(([k]) => SETUP_KV.includes(k)));
     if (setup.backup) setup.backup = { ...setup.backup, driveUri: '', driveName: '', places: [], lastBackupAt: null, lastDriveAt: null, lastError: null };
-    if (setup.syncSettings) setup.syncSettings = { ...setup.syncSettings, lastSyncAt: null, lastError: null, lastResult: null, localFolder: '', pathRoot: '' };
+    if (setup.syncSettings) setup.syncSettings = { ...setup.syncSettings, lastSyncAt: null, lastError: null, lastResult: null, localFolder: '', folderName: '', pathRoot: '' };
     await db.bulkKv(setup);
     await db.clear(['materials', 'movements']);
     await db.bulkPut('materials', meta.stores?.materials || []);

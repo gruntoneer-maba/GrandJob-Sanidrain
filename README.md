@@ -67,7 +67,7 @@ Releases are signed only with a private release key: add a private release key i
 This app has its own app id, so the publisher registrations need its details added:
 
 - **Microsoft (Entra ID):** redirect URI `com.cybercorvus.grandjob.sanidrain://oauth`; set the client id in the repository variable `MS_CLIENT_ID`.
-- **Dropbox:** redirect URI `com.cybercorvus.grandjob.sanidrain://oauth`; repository variable `DROPBOX_APP_KEY`.
+- **Dropbox:** a *Scoped access*, *Full Dropbox* app with permissions `account_info.read`, `files.metadata.read`, `files.content.read`, `files.content.write`; redirect URI `com.cybercorvus.grandjob.sanidrain://oauth`; public clients (PKCE) allowed; **Enable additional users** pressed; repository variable `DROPBOX_APP_KEY`.
 - **Google Drive:** an Android OAuth client for package `com.cybercorvus.grandjob.sanidrain` with the signing key's SHA-1.
 
 Without them, those sign-in options show as not set up; everything else works.

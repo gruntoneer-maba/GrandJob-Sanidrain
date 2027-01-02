@@ -433,7 +433,7 @@ async function ok(res, what) {
   throw err;
 }
 
-/** Windows: a folder kept in sync by the OneDrive / Google Drive / Dropbox desktop app. */
+/** A folder on this device that another app keeps in sync (Windows or Android, see folderBridge in native.js). */
 export function folderAdapter(bridge, folder) {
   return {
     list: () => bridge.listFolder({ folder }),
@@ -550,9 +550,11 @@ export function dropboxAdapter({ http, token, path, pathRoot = '' }) {
   return {
     async list() {
       const out = [];
-      let res = await ok(await http('https://api.dropboxapi.com/2/files/list_folder', {
+      const first = await http('https://api.dropboxapi.com/2/files/list_folder', {
         method: 'POST', headers: await auth({ 'Content-Type': 'application/json' }), body: JSON.stringify({ path: folder, limit: 2000 }),
-      }), 'Listing the shared folder');
+      });
+      if (first.status === 409) throw new Error(`There’s no folder “${folder}” in this Dropbox. Check the spelling, and that the shared folder was accepted (Add to my Dropbox).`);
+      let res = await ok(first, 'Listing the shared folder');
       let j = JSON.parse(await res.text());
       for (;;) {
         for (const e of j.entries || []) if (e['.tag'] === 'file') out.push({ name: e.name, id: e.id, modified: e.rev || e.server_modified, path: e.path_lower });

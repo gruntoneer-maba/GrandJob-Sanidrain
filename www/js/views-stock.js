@@ -13,7 +13,8 @@ import {
 import { keyFingerprint } from './stock-sync.js';
 import { SPLIT_AT } from './sync-parts.js';
 import { PROVIDERS, providerReady, signIn, signOut, currentAuth } from './cloud-auth.js';
-import { isDesktop, isNative } from './native.js';
+import { isDesktop, isNative, chooseFolder, folderHere } from './native.js';
+import { isLocalOnly } from './cloud-places.js';
 import { requireAdmin } from './admin-lock.js';
 import { offNote, offButton, wireOffButtons } from './views-lock.js';
 import { h, $, $$, render, go, bar, toast, ask, sheet, friendlyError, ICON } from './ui.js';
@@ -205,12 +206,15 @@ export async function viewStockSync() {
     ['microsoft', 'Microsoft 365', 'OneDrive or a SharePoint folder'],
     ['google', 'Google Drive (beta)', 'My Drive or a shared drive. Beta: limited to the first 100 people to sign in'],
     ['dropbox', 'Dropbox', 'A shared Dropbox folder'],
-    ...(desktop ? [['folder', 'A synced folder on this PC', 'OneDrive, Google Drive or Dropbox for desktop']] : []),
+    ...(desktop ? [['folder', 'A synced folder on this PC', 'OneDrive, Google Drive or Dropbox for desktop']]
+      : [['folder', 'A folder on this device', 'One that a cloud or sync app keeps up to date'],
+        ['', 'Don’t share', 'Stock stays on this device only']]),
   // Microsoft 365 and Dropbox need app registrations; they stay hidden until set up in config.js.
-  ].filter(([id]) => id === 'folder' || id === 'google' || providerReady(id) || s.provider === id);
+  ].filter(([id]) => !id || id === 'folder' || id === 'google' || providerReady(id) || s.provider === id);
   const chosen = s.provider || (desktop ? 'folder' : '');
   const signedIn = auth && auth.provider === chosen;
-  const folderText = chosen === 'microsoft' ? s.folder?.name : chosen === 'google' ? s.folderId : chosen === 'dropbox' ? s.path : s.localFolder;
+  const folderText = chosen === 'microsoft' ? s.folder?.name : chosen === 'google' ? s.folderId : chosen === 'dropbox' ? s.path : '';
+  const localFolder = folderHere(s.localFolder) ? s.folderName || s.localFolder : ''; // a backup can carry another device's folder
   const connected = syncConfigured({ ...s, provider: chosen, enabled: true });
   const [devices, alerts, myKey] = connected ? await Promise.all([trustedDevices(), syncAlerts(), deviceKey()]) : [[], [], null];
   const myPrint = myKey ? await keyFingerprint(myKey.publicJwk) : '';
@@ -235,15 +239,16 @@ export async function viewStockSync() {
         <h2>Share stock between devices</h2>
         <p class="hint">Every phone, tablet and PC keeps its own file in one shared folder and reads everyone else’s. Nobody overwrites anyone, so HQ and every engineer see the same figures once they have signal.</p>
         <div class="choice" id="prov">${providers.map(([id, name, sub]) => `<label><input type="radio" name="provider" value="${id}" ${chosen === id ? 'checked' : ''}>
-          <span><strong>${h(name)}</strong><br>${h(sub)}${id !== 'folder' && !providerReady(id) ? '<br><em class="neg">Not set up in this build yet (see Help)</em>' : ''}</span></label>`).join('')}</div>
+          <span><strong>${h(name)}</strong><br>${h(sub)}${id && id !== 'folder' && !providerReady(id) ? '<br><em class="neg">Not set up in this build yet (see Help)</em>' : ''}</span></label>`).join('')}</div>
       </div>
 
       ${chosen ? `<div class="card" id="conn">
         <h2>${chosen === 'folder' ? 'Synced folder' : `${h(PROVIDERS[chosen].name)}`}</h2>
         ${chosen === 'folder' ? `
-          <p class="hint">Pick the shared folder inside OneDrive, Google Drive or Dropbox on this PC (for SharePoint: “Sync” or “Add shortcut to My files” first).</p>
-          <p>${s.localFolder ? `<strong>${h(s.localFolder)}</strong>` : 'No folder chosen.'}</p>
-          <button class="btn" id="pickFolder">${s.localFolder ? 'Choose another folder' : 'Choose folder'}</button>`
+          <p class="hint">${desktop ? 'Pick the shared folder inside OneDrive, Google Drive or Dropbox on this PC (for SharePoint: “Sync” or “Add shortcut to My files” first).'
+            : 'Pick the shared stock folder. Apps that offer folders, such as Nextcloud, are in the picker’s menu (☰). Google Drive and Dropbox don’t offer theirs there. A plain folder on the device only works if a sync app copies it to the shared one.'}</p>
+          <p>${localFolder ? `<strong>${h(localFolder)}</strong>` : 'No folder chosen.'}</p>
+          <button class="btn" id="pickFolder">${localFolder ? 'Choose another folder' : 'Choose folder'}</button>`
         : `
           ${isNative() ? '' : '<p class="error-text">Signing in to cloud storage works in the Android app.</p>'}
           <p>${signedIn ? `Signed in${auth.account ? ` as <strong>${h(auth.account)}</strong>` : ''} on this device.` : 'Not signed in on this device.'}</p>
@@ -298,7 +303,8 @@ export async function viewStockSync() {
   const save = async () => { await saveStockSettings({ ...ss, mode: $('input[name=mode]:checked').value }); };
   $$('input[name=mode]').forEach((r) => r.addEventListener('change', async () => { await save(); toast('Saved'); }));
   $$('input[name=provider]').forEach((r) => r.addEventListener('change', async () => {
-    await saveSyncSettings({ provider: r.value, enabled: false, folder: null, folderId: '', path: '', pathRoot: '', link: '', localFolder: '' });
+    if (connected && !(await ask({ title: 'Change where stock is shared?', text: 'This device stops syncing with the folder it uses now, until you connect the new one. Stock already on it stays.', ok: 'Change' }))) { again(); return; }
+    await saveSyncSettings({ provider: r.value, enabled: false, folder: null, folderId: '', path: '', pathRoot: '', link: '', localFolder: '', folderName: '' });
     again();
   }));
   $('#devName').addEventListener('change', async (e) => { await db.set('deviceName', e.target.value.trim()); forgetDeviceCache(); toast('Saved'); });
@@ -327,13 +333,18 @@ export async function viewStockSync() {
     again();
   });
   $('#pickFolder')?.addEventListener('click', async () => {
-    const folder = await window.GrandJobDesktop.chooseFolder({ title: 'Choose the shared GrandJob Sanidrain stock folder' });
-    if (!folder) return;
-    await saveSyncSettings({ provider: 'folder', localFolder: folder, enabled: true, lastError: null });
     try {
+      const f = await chooseFolder('Choose the shared GrandJob Sanidrain stock folder');
+      if (f.persisted === false) throw new Error('That app doesn’t let GrandJob Sanidrain keep using the folder. Choose another one.');
+      await saveSyncSettings({ provider: 'folder', localFolder: f.uri, folderName: f.name || '', enabled: true, lastError: null });
       const r = await runSync();
-      toast(r ? `Connected. ${r.devices} device${r.devices === 1 ? '' : 's'} in the folder.` : 'Connected');
-    } catch (e) { toast(friendlyError(e), 8000); }
+      const found = r ? `Connected. ${r.devices} device${r.devices === 1 ? '' : 's'} in the folder.` : 'Connected';
+      if (isLocalOnly(f.uri)) toast(`${found} This folder is only on this device: a sync app has to copy it to the shared one.`, 9000);
+      else toast(found);
+    } catch (e) {
+      if (/no location|cancel/i.test(e?.message || '')) return;
+      toast(friendlyError(e), 8000);
+    }
     again();
   });
   $('#syncNow2')?.addEventListener('click', async () => {

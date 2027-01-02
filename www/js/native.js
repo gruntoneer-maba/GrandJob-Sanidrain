@@ -179,6 +179,33 @@ export async function canWriteFolder(uri) {
   try { return (await Native().canWrite({ uri })).canWrite; } catch { return false; }
 }
 
+/** Is this stock folder one this device can open? (A Windows path means nothing on a phone, and the other way round.) */
+export const folderHere = (where) => !!where && (isDesktop() ? !/^content:/i.test(where) : isNative() && /^content:/i.test(where));
+
+/** Stock sync's shared folder, with the same calls on Windows and Android. */
+export function folderBridge() {
+  if (isDesktop()) return desk();
+  const call = async (fn) => {
+    try { return await fn(); } catch (e) {
+      if (e?.code === 'NO_ACCESS') throw new Error('GrandJob Sanidrain can’t open the stock folder any more. Choose it again in Stock locations and sync.');
+      throw e;
+    }
+  };
+  return {
+    listFolder: ({ folder }) => call(async () => (await Native().listFolder({ uri: folder })).files),
+    readFolderFile: ({ folder, name }) => call(async () => (await Native().readFolderFile({ uri: folder, name })).text),
+    writeToFolder: ({ folder, fileName, bytes }) => call(async () => {
+      const tmp = `share/stock-${Date.now()}.tmp`;
+      const path = await writeFile(bytes, tmp);
+      try {
+        return await Native().writeToFolder({ uri: folder, fileName, mimeType: 'application/json', path, exactName: true });
+      } finally {
+        await deleteFile(tmp, 'CACHE');
+      }
+    }),
+  };
+}
+
 /** Save a one-off copy anywhere the user picks. */
 export async function saveCopyAs(bytes, fileName, mimeType) {
   if (isDesktop()) {

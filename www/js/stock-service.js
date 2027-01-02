@@ -7,6 +7,7 @@ import {
   syncOnce, folderAdapter, oneDriveAdapter, googleDriveAdapter, dropboxAdapter, dropboxPathRoot,
   resolveOneDriveFolder, googleFolderId, keyFingerprint, needsHq,
 } from './stock-sync.js';
+import { folderBridge, folderHere } from './native.js';
 import { accessToken, authedFetch, currentAuth } from './cloud-auth.js';
 import { mergeLocks, lockedDevices, nextLockTime } from './device-lock.js';
 
@@ -85,7 +86,7 @@ const notify = () => listeners.forEach((fn) => { try { fn(); } catch { /* ignore
 export function syncConfigured(s) {
   if (isDemo()) return true;
   if (!s.enabled || !s.provider) return false;
-  if (s.provider === 'folder') return !!s.localFolder;
+  if (s.provider === 'folder') return folderHere(s.localFolder);
   if (s.provider === 'microsoft') return !!s.folder?.itemId;
   if (s.provider === 'google') return !!s.folderId;
   if (s.provider === 'dropbox') return !!s.path;
@@ -114,7 +115,7 @@ export async function resolveFolder(provider, input) {
 function adapterFor(s) {
   if (isDemo()) return demoAdapter; // whatever the settings say: the demo never reaches a real folder
   const token = () => accessToken();
-  if (s.provider === 'folder') return folderAdapter(window.GrandJobDesktop, s.localFolder);
+  if (s.provider === 'folder') return folderAdapter(folderBridge(), s.localFolder);
   if (s.provider === 'microsoft') return oneDriveAdapter({ http: authedFetch, token, driveId: s.folder.driveId, itemId: s.folder.itemId });
   if (s.provider === 'google') return googleDriveAdapter({ http: authedFetch, token, folderId: s.folderId });
   if (s.provider === 'dropbox') return dropboxAdapter({ http: authedFetch, token, path: s.path, pathRoot: s.pathRoot || '' });

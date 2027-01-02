@@ -511,7 +511,7 @@ To count stock per van, see [[vans|Warehouse and vans]]. To keep the same stock 
     title: 'Sharing stock between devices',
     summary: 'How stock sync works, setting it up for HQ and engineers, and fixing problems.',
     body: `
-Stock sync keeps the stock list, stock figures and van requests the same on every phone, tablet and PC in the company. It works through **one shared folder** in Google Drive (on phones) or any synced cloud folder (on Windows PCs). Microsoft 365 and Dropbox sign-in will appear here once they are set up for this edition.
+Stock sync keeps the stock list, stock figures and van requests the same on every phone, tablet and PC in the company. It works through **one shared folder**. Phones sign in to the cloud service, and Windows PCs use its synced folder. The Microsoft 365 and Dropbox sign-ins only appear on phones once they are set up for this edition.
 
 ## How it works
 
@@ -549,6 +549,12 @@ When GrandJob Sanidrain opens, a few seconds after any stock change, every 5 min
 3. Check the device name (for example "Ciara's phone"), so HQ can tell devices apart.
 
 **Windows PCs:** choose **A synced folder on this PC** and pick the same folder inside OneDrive, Google Drive or Dropbox for desktop. No sign-in is needed.
+
+**If HQ set it up on a PC:** the backup can't carry the PC's folder to a phone. On each phone, choose the cloud service, sign in and connect the same folder.
+
+**A folder on this device (Android):** for cloud apps that offer folders in Android's picker, such as Nextcloud, or a folder that a sync app copies to the shared one. Google Drive and Dropbox don't offer their folders there, so sign in to them instead.
+
+To change your mind, tap another choice. **Don't share** keeps stock on this device only.
 
 > Google Drive is in **beta**: until Google approves GrandJob Sanidrain, only the first 100 people to sign in with Google can use it, and Google shows an "unverified app" warning first.
 
@@ -591,6 +597,8 @@ Common problems:
 
 - **"Sign in again to keep stock syncing":** sign in again in **Stock locations and sync**. Sign-ins can expire, for example after a password change.
 - **The folder can't be read or saved to:** it was moved, renamed or unshared. Share it again, or paste the new link and tap **Connect folder**.
+- **"There's no folder … in this Dropbox":** check the spelling, and that the engineer accepted the shared folder in Dropbox (**Add to my Dropbox**).
+- **"Can't open the stock folder any more":** the folder was moved or Android removed access. Choose it again.
 - **"That link is to a file":** copy the link to the folder itself, not to a file inside it.
 - **"Made by a newer GrandJob Sanidrain":** another device has a newer version. Update this device.
 - **Sign-in says you need admin approval, or access is blocked:** the company's IT admin has to allow GrandJob Sanidrain once. See [[it-microsoft|Microsoft 365]], [[it-google|Google Drive]] or [[it-dropbox|Dropbox]].

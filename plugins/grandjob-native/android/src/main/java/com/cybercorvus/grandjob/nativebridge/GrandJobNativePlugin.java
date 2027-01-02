@@ -1,14 +1,17 @@
 package com.cybercorvus.grandjob.nativebridge;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.UriPermission;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -82,6 +85,7 @@ import jakarta.mail.internet.MimeUtility;
  *  - writeToUri:     overwrite a file the user picked earlier (automatic backups)
  *  - saveCopy:       one-off "save a copy" of a file to any location the user picks
  *  - canWrite:       check we still have access to a picked file
+ *  - listFolder, readFolderFile: read a picked folder (stock sync)
  *
  * It also keeps the app clear of the status bar, navigation bar and the
  * on-screen keyboard, so the field being typed in is never hidden.
@@ -454,7 +458,11 @@ public class GrandJobNativePlugin extends Plugin {
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
-        startActivityForResult(call, intent, "folderPicked");
+        try {
+            startActivityForResult(call, intent, "folderPicked");
+        } catch (ActivityNotFoundException e) {
+            call.reject("This phone has no folder picker.", "NO_PICKER", e);
+        }
     }
 
     @ActivityCallback
@@ -493,6 +501,11 @@ public class GrandJobNativePlugin extends Plugin {
                 DocumentFile target = dir.findFile(fileName);
                 if (target == null) target = dir.createFile(mime, fileName);
                 if (target == null) throw new IOException("Couldn't create the file in that folder.");
+                // Stock sync finds files by name, so a renamed one would be lost and made again every time.
+                if (Boolean.TRUE.equals(call.getBoolean("exactName", false)) && !fileName.equals(target.getName())) {
+                    target.delete();
+                    throw new IOException("That folder changes file names, so it can't be used for stock sync. Choose another folder.");
+                }
                 copyFileToUri(fileFromPath(call.getString("path", "")), target.getUri());
                 JSObject ret = new JSObject();
                 ret.put("name", target.getName() != null ? target.getName() : fileName);
@@ -501,6 +514,60 @@ public class GrandJobNativePlugin extends Plugin {
                 call.reject("GrandJob no longer has access to that folder. Choose it again in Settings → Cloud storage.", "NO_ACCESS", e);
             } catch (Exception e) {
                 call.reject(describe(e), "WRITE", e);
+            }
+        });
+    }
+
+    /** The files in a chosen folder: {files: [{name, modified}]}. Used by stock sync. */
+    @PluginMethod
+    public void listFolder(PluginCall call) {
+        io.execute(() -> {
+            try {
+                JSArray files = new JSArray();
+                for (String[] f : children(Uri.parse(call.getString("uri", "")))) {
+                    JSObject o = new JSObject();
+                    o.put("name", f[1]);
+                    o.put("modified", f[2]);
+                    files.put(o);
+                }
+                JSObject ret = new JSObject();
+                ret.put("files", files);
+                call.resolve(ret);
+            } catch (SecurityException e) {
+                call.reject("GrandJob no longer has access to that folder.", "NO_ACCESS", e);
+            } catch (Exception e) {
+                call.reject(describe(e), "READ", e);
+            }
+        });
+    }
+
+    /** Read a text file (UTF-8) from a chosen folder: {text}. Used by stock sync. */
+    @PluginMethod
+    public void readFolderFile(PluginCall call) {
+        io.execute(() -> {
+            try {
+                Uri tree = Uri.parse(call.getString("uri", ""));
+                String name = call.getString("name", "");
+                for (String[] f : children(tree)) {
+                    if (!f[1].equals(name)) continue;
+                    Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree, f[0]);
+                    try (InputStream in = getContext().getContentResolver().openInputStream(doc)) {
+                        if (in == null) throw new IOException("Couldn't open " + name);
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buf = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        JSObject ret = new JSObject();
+                        ret.put("text", new String(out.toByteArray(), StandardCharsets.UTF_8));
+                        call.resolve(ret);
+                        return;
+                    }
+                }
+                throw new IOException(name + " is no longer in the folder.");
+            } catch (SecurityException e) {
+                call.reject("GrandJob no longer has access to that folder.", "NO_ACCESS", e);
+            } catch (Exception e) {
+                call.reject(describe(e), "READ", e);
             }
         });
     }
@@ -521,6 +588,30 @@ public class GrandJobNativePlugin extends Plugin {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** Files (not folders) directly inside a chosen folder: {document id, name, "modified:size"}. */
+    private List<String[]> children(Uri tree) throws IOException {
+        Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        String[] cols = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                DocumentsContract.Document.COLUMN_SIZE,
+        };
+        List<String[]> out = new ArrayList<>();
+        try (Cursor c = getContext().getContentResolver().query(kids, cols, null, null, null)) {
+            if (c == null) throw new IOException("Couldn't read that folder. Check it still exists.");
+            while (c.moveToNext()) {
+                String name = c.getString(1);
+                if (name == null || DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) continue;
+                // No date from this app: leave it empty, so the file is read every time rather than missed.
+                String modified = c.isNull(3) ? "" : c.getLong(3) + ":" + (c.isNull(4) ? "" : c.getLong(4));
+                out.add(new String[]{c.getString(0), name, modified});
+            }
+        }
+        return out;
+    }
 
     private Uri pickedUri(ActivityResult result) {
         if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) return null;
