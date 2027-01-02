@@ -11,6 +11,7 @@ import {
   deviceKey, trustedDevices, blockDevice, acceptNewKey, syncAlerts, clearSyncAlerts, hqStatus,
 } from './stock-service.js';
 import { keyFingerprint } from './stock-sync.js';
+import { SPLIT_AT } from './sync-parts.js';
 import { PROVIDERS, providerReady, signIn, signOut, currentAuth } from './cloud-auth.js';
 import { isDesktop, isNative } from './native.js';
 import { requireAdmin } from './admin-lock.js';
@@ -26,13 +27,17 @@ const ago = (iso) => {
   return formatDateTime(iso);
 };
 
+const fileSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+/** This device's sync file is big and can't be split until these devices are updated. */
+const sizeWarning = (r) => (r?.waiting?.length ? `This device’s sync file is getting large (${fileSize(r.size)}). Update GrandJob Sanidrain on ${r.waiting.join(', ')} so it can be split into smaller files.` : '');
+
 /** Small status strip used on stock screens. */
 export async function syncStrip() {
   const s = await syncSettings();
   if (!syncConfigured(s)) return '';
   const cls = s.lastError ? 'error' : '';
   return `<div class="sync ${cls}" id="syncStrip"><span>${s.lastError ? `Stock sync problem: ${h(s.lastError)}` : `Stock synced ${h(ago(s.lastSyncAt))}${s.lastResult ? ` · ${s.lastResult.devices} device${s.lastResult.devices === 1 ? '' : 's'}` : ''}`}</span>
-    <button id="syncNow">Sync now</button></div>`;
+    <button id="syncNow">Sync now</button></div>${sizeWarning(s.lastResult) ? `<p class="error-text">${h(sizeWarning(s.lastResult))}</p>` : ''}`;
 }
 
 export function wireSyncStrip(redraw) {
@@ -213,7 +218,7 @@ export async function viewStockSync() {
   const others = devices.filter((d) => d.id !== me.id).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const deviceRow = (d) => `<div class="line static">
     <span class="line-main"><span class="line-name">${h(d.name || 'Unnamed device')}${d.hq ? ` <span class="pill">HQ${d.hq.name ? ` · ${h(d.hq.name)}` : ''}</span>` : ''}${d.blocked ? ' · <span class="neg">blocked</span>' : ''}</span>
-      <span class="line-sub">${d.fingerprint ? `Key ${h(d.fingerprint)}` : 'Not signing yet (older version)'}${d.pendingFingerprint ? ` · <span class="neg">new key ${h(d.pendingFingerprint)} waiting</span>` : ''}</span>${offNote(d)}</span>
+      <span class="line-sub">${d.fingerprint ? `Key ${h(d.fingerprint)}` : 'Not signing yet (older version)'}${d.canSplit === false && d.size > SPLIT_AT ? ` · <span class="neg">large sync file (${h(fileSize(d.size))}): update GrandJob Sanidrain on it</span>` : ''}${d.pendingFingerprint ? ` · <span class="neg">new key ${h(d.pendingFingerprint)} waiting</span>` : ''}</span>${offNote(d)}</span>
     <span class="line-right dev-btns">${d.pendingFingerprint ? `<button class="link" data-accept="${h(d.id)}">Accept new key</button> ` : ''}<button class="link" data-block="${h(d.id)}" data-on="${d.blocked ? '0' : '1'}">${d.blocked ? 'Unblock' : 'Block'}</button>${hqNow.me ? ` ${offButton(d)}` : ''}</span></div>`;
 
   render(`${bar({ title: 'Stock locations and sync', back: '/admin/materials', right: helpButton('sync') })}
@@ -254,6 +259,8 @@ export async function viewStockSync() {
         <h2>This device</h2>
         <label class="field"><span>Device name <em>(shown to HQ)</em></span><input class="input" id="devName" value="${h(me.name || (current ? `${current.name}’s ${desktop ? 'PC' : 'phone'}` : ''))}"></label>
         ${connected ? `<p class="hint">Last sync: ${h(ago(s.lastSyncAt))}${s.lastResult ? `, ${s.lastResult.devices} device${s.lastResult.devices === 1 ? '' : 's'} in the folder` : ''}.</p>
+          ${s.lastResult?.size ? `<p class="hint" id="syncSize">Sync file: ${h(fileSize(s.lastResult.size))}${s.lastResult.parts ? `, plus ${s.lastResult.parts} history file${s.lastResult.parts === 1 ? '' : 's'}` : ''}.</p>` : ''}
+          ${sizeWarning(s.lastResult) ? `<p class="error-text">${h(sizeWarning(s.lastResult))}</p>` : ''}
           ${s.lastError ? `<p class="error-text">${h(s.lastError)}</p>` : ''}
           <div class="photo-add"><button class="btn go" id="syncNow2">Sync now</button><button class="btn small" id="stop">Stop syncing on this device</button></div>` : ''}
       </div>

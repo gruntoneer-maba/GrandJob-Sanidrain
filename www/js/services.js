@@ -1,5 +1,5 @@
 // Glue between storage, the PDF report, email and backups.
-import { db } from './db.js';
+import { db, isDemo } from './db.js';
 import { settings, fillTemplate } from './settings.js';
 import { buildJobReport, reportFileName, formatDate } from './report.js';
 import { buildInspectionReport, inspectionFileName } from './inspection-report.js';
@@ -191,6 +191,7 @@ export const deleteLocalBackup = (name) => native.deleteLocalBackupFile(name);
  * backup file in every cloud place that is set up. Returns what happened.
  */
 export async function runBackup() {
+  if (isDemo()) throw new Error('This is the demo. Leave it first to back up your real data.');
   const b = await settings.backup();
   if (!b.password) throw new Error('Set a backup password in Backup settings first.');
   const company = await settings.company();
@@ -366,7 +367,7 @@ export async function retryCloudQueue() {
 let autoRunning = false;
 /** Called on start-up and when the app comes back to the front. */
 export async function maybeAutoBackup() {
-  if (autoRunning || !native.isApp()) return null;
+  if (autoRunning || isDemo() || !native.isApp()) return null;
   retryCloudQueue().catch(() => {});
   const b = await settings.backup();
   if (!backupDue(b)) return null;

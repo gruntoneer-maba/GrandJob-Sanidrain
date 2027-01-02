@@ -1,7 +1,8 @@
 // GrandJob Sanidrain — local-first engineer app for drain cleaning and pest control.
 // Every job starts with a site survey for a client company; the job report and
 // the survey use that client's logo and layout.
-import { db, requestPersistentStorage } from './db.js';
+import { db, requestPersistentStorage, removeDemo } from './db.js';
+import { demoBanner } from './demo.js';
 import { pickCustomer, saveCustomerFromJob, viewCustomers, viewCustomer } from './views-customers.js';
 import { viewVisits, viewContract, visitSigned, scheduleReminders, listenForReminderTaps } from './views-visits.js';
 import { dueCount } from './contracts.js';
@@ -786,6 +787,7 @@ async function openApp() {
   window.matchMedia('(min-width: 900px)').addEventListener('change', () => { if (!pendingCapture()) route(); });
   const autoBackup = async () => { if (!(await thisDeviceLock())) maybeAutoBackup(); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoBackup(); });
+  await demoBanner().catch(() => {});
   await within(route(), 20000, 'Opening the first screen');
   hideSplash();
   startAutoSync();
@@ -808,6 +810,7 @@ async function openApp() {
     if (stockScreen && document.getElementById('modal').hidden) route();
   });
   setTimeout(autoBackup, 4000);
+  setTimeout(removeDemo, 6000);
 }
 
 start();

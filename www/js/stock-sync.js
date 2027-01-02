@@ -5,7 +5,9 @@
 // every change it has made (stock moves, catalogue edits, van requests).
 // It never edits anyone else's file, so nothing can clash. Syncing = write
 // my file, read everybody else's, add in any changes not seen before.
+// Once that file gets big, its oldest changes move to history files (sync-parts.js).
 import { cleanLocks, lockedDevices } from './device-lock.js';
+import { partOf, keepParts, notReady } from './sync-parts.js';
 
 export const FILE_SUFFIX = '.gjsync.json';
 export const FORMAT = 1;
@@ -180,7 +182,10 @@ export function needsHq(e, prev = null) {
  *         checkLicence?(code, jwk) → {name}|null  is that an HQ code for that key?
  *         current?(type, id)                   the saved version of a tool (to see what an edit changed)
  *         endorsed?() → Set                    older records HQ has vouched for
- *         locks?: {merge(records) → all}       devices HQ has switched off (see device-lock.js)}
+ *         locks?: {merge(records) → all}       devices HQ has switched off (see device-lock.js)
+ *         parts?: {get(), set()}                this device's history files (see sync-parts.js); needs eventIds and getEvents
+ *         partIds?: {get(), set()}              ids in other devices' history files: name → [id]
+ *         eventIds?() → Set, getEvents?(ids), limits?}
  *
  * A device that HQ has switched off still sends its own last work, but takes
  * nothing in until HQ switches it on again.
@@ -188,7 +193,10 @@ export function needsHq(e, prev = null) {
 export async function syncOnce(adapter, store) {
   const own = `${store.deviceId}${FILE_SUFFIX}`;
   const files = (await adapter.list()).filter((f) => f.name.endsWith(FILE_SUFFIX));
-  const others = files.filter((f) => f.name !== own);
+  const ownParts = files.filter((f) => partOf(f.name)?.device === store.deviceId);
+  const others = files.filter((f) => f.name !== own && !ownParts.includes(f));
+  const mains = others.filter((f) => !partOf(f.name));
+  const present = new Set(mains.map((f) => f.name.slice(0, -FILE_SUFFIX.length)));
 
   // 1. Read every other device's file that changed since last time.
   let seen = { ...(await store.seen.get()) };
@@ -206,14 +214,20 @@ export async function syncOnce(adapter, store) {
   const alerts = [];
   // Pass 1: read the files that changed, and learn their keys and HQ codes.
   const docs = [];
+  const failed = new Set(); // devices whose own file couldn't be read this time
+  const hadParts = others.length > mains.length;
+  const partIds = { ...((hadParts && (await store.partIds?.get())) || {}) };
   const readFile = async (f) => {
+    const part = partOf(f.name);
+    // A history file leans on the keys and HQ code in the main file: wait until that can be read.
+    if (part && failed.has(part.device)) return;
     try {
       const text = await adapter.read(f);
       if (text.length > MAX_FILE) throw new Error('file is too large to be a GrandJob Sanidrain sync file');
       const doc = JSON.parse(text);
       if (!obj(doc) || doc.app !== APP || !Array.isArray(doc.events)) throw new Error('not a GrandJob Sanidrain sync file');
       if (doc.format > FORMAT) throw new Error('made by a newer GrandJob Sanidrain, update this device');
-      const fileDevice = str(doc.deviceId) ? doc.deviceId : f.name.slice(0, -FILE_SUFFIX.length);
+      const fileDevice = part ? part.device : str(doc.deviceId) ? doc.deviceId : f.name.slice(0, -FILE_SUFFIX.length);
       const who = (id) => trust[id]?.name || (id === fileDevice && str(doc.deviceName, 120) ? doc.deviceName : 'a device');
       // Keys offered by this file: its own, and those of devices it passes records on for.
       const offered = { ...(obj(doc.keys) ? doc.keys : {}) };
@@ -228,9 +242,16 @@ export async function syncOnce(adapter, store) {
         }
       }
       trust[fileDevice] ||= { name: '', firstSeen: new Date().toISOString() };
-      if (str(doc.deviceName, 120)) trust[fileDevice].name = doc.deviceName;
-      trust[fileDevice].lastFile = f.modified;
-      trust[fileDevice].lastSeen = new Date().toISOString();
+      if (!part) {
+        const t = trust[fileDevice];
+        if (str(doc.deviceName, 120)) t.name = doc.deviceName;
+        t.lastFile = f.modified;
+        t.lastSeen = new Date().toISOString();
+        t.fileAt = str(doc.updatedAt, 40) ? doc.updatedAt : '';
+        t.size = text.length;
+        t.canSplit = Array.isArray(doc.parts);
+        t.parts = (t.canSplit ? doc.parts : []).filter((n) => str(n) && partOf(n)?.device === fileDevice).slice(0, 1000);
+      }
       // HQ codes offered by this file (its own, and those of devices it passes on for).
       const lic = { ...(obj(doc.licences) ? doc.licences : {}) };
       if (str(doc.licence, 2000)) lic[fileDevice] = doc.licence;
@@ -242,7 +263,7 @@ export async function syncOnce(adapter, store) {
         }
       }
       // Has that device locked itself, as HQ asked? (Signed, so it can't be faked by hand.)
-      if (store.locks) {
+      if (store.locks && !part) {
         const t = trust[fileDevice];
         t.canLock = Array.isArray(doc.deviceLocks);
         const ack = doc.lockAck;
@@ -251,12 +272,16 @@ export async function syncOnce(adapter, store) {
       }
       const { events, dropped } = cleanEvents(doc.events);
       if (dropped) problems.push(`${f.name}: ${dropped} damaged change${dropped === 1 ? '' : 's'} skipped`);
-      docs.push({ f, doc, fileDevice, who, events });
+      docs.push({ f, doc, part, fileDevice, who, events });
+      if (part) partIds[f.name] = events.map((e) => e.id);
     } catch (e) {
+      if (!part) failed.add(f.name.slice(0, -FILE_SUFFIX.length));
       problems.push(`${f.name}: ${e.message || e}`);
     }
   };
-  const changed = others.filter((f) => !(seen[f.name] && seen[f.name] === f.modified));
+  const isNew = (f) => !(seen[f.name] && seen[f.name] === f.modified) || (store.partIds && partOf(f.name) && !partIds[f.name]);
+  const byMainFirst = [...mains, ...others.filter((f) => partOf(f.name))];
+  const changed = byMainFirst.filter(isNew);
   for (const f of changed) await readFile(f);
 
   // Devices HQ has switched off or on. Only records signed by a real HQ device count.
@@ -285,10 +310,13 @@ export async function syncOnce(adapter, store) {
       for (const id of e.data.ids) if (!endorsed.has(id)) { endorsed.add(id); newEndorsement = true; }
     }
   }
-  if (newEndorsement && !lock) for (const f of others) if (!changed.includes(f)) await readFile(f);
+  if (newEndorsement && !lock) for (const f of byMainFirst) if (!changed.includes(f)) await readFile(f);
 
   // Pass 2: check every record, then take in the good ones.
   const hqMode = Object.values(trust).some((t) => t.hq);
+  // HQ's records first (an engineer's tool check needs the tool to exist), and each device's oldest first.
+  const rank = (d) => `${trust[d.fileDevice]?.hq ? 0 : 1}|${d.fileDevice}|${d.part ? String(d.part.n).padStart(9, '0') : 'main'}`;
+  docs.sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
   for (const { f, fileDevice, who, events } of lock ? [] : docs) { // switched off: take nothing in
     try {
       const check = await checkRecords(events, trust, known);
@@ -307,11 +335,6 @@ export async function syncOnce(adapter, store) {
       }
       if (check.refused) alerts.push(`${who(fileDevice)}: ${check.refused} stock record${check.refused === 1 ? '' : 's'} failed the security check and ${check.refused === 1 ? 'was' : 'were'} ignored (changed by hand, made up, or from a blocked device).`);
       if (check.changed) alerts.push(`${who(fileDevice)}: ${check.changed} record${check.changed === 1 ? ' was' : 's were'} changed after being made. The original ${check.changed === 1 ? 'record is' : 'records are'} kept.`);
-      if (store.idsFrom && trust[fileDevice]?.jwk) {
-        const inFile = new Set(events.map((e) => e.id));
-        const missing = (await store.idsFrom(fileDevice)).filter((id) => !inFile.has(id)).length;
-        if (missing) alerts.push(`${who(fileDevice)}: ${missing} of its records ${missing === 1 ? 'is' : 'are'} missing from its file (deleted?). This device still has ${missing === 1 ? 'it' : 'them'}.`);
-      }
       // Endorsements first, so the records they vouch for go in together.
       check.good.sort((x, y) => (y.type === 'endorse') - (x.type === 'endorse'));
       imported += await store.importEvents(check.good);
@@ -321,6 +344,24 @@ export async function syncOnce(adapter, store) {
       problems.push(`${f.name}: ${e.message || e}`);
     }
   }
+  if (!lock) {
+    const names = new Set(others.map((f) => f.name));
+    for (const [id, t] of Object.entries(trust)) {
+      if (present.has(id) && !t.blocked && t.parts?.some((n) => !names.has(n))) problems.push(`${t.name || 'A device'}: some of its older stock history hasn’t reached the shared folder yet`);
+    }
+    // Did any records disappear from a device's files? (Checked last, so deletions are already in.)
+    for (const { fileDevice, part, who, events } of docs) {
+      const t = trust[fileDevice];
+      if (part || !store.idsFrom || !t?.jwk) continue;
+      const theirs = others.filter((f) => partOf(f.name)?.device === fileDevice).map((f) => f.name);
+      if (t.parts?.some((n) => !names.has(n)) || theirs.some((n) => !partIds[n])) continue; // not all here yet
+      const inFiles = new Set(events.map((e) => e.id));
+      for (const n of theirs) for (const id of partIds[n]) inFiles.add(id);
+      const missing = (await store.idsFrom(fileDevice)).filter((id) => !inFiles.has(id)).length;
+      if (missing) alerts.push(`${who(fileDevice)}: ${missing} of its records ${missing === 1 ? 'is' : 'are'} missing from its file (deleted?). This device still has ${missing === 1 ? 'it' : 'them'}.`);
+    }
+    if (hadParts && store.partIds && docs.some((d) => d.part)) await store.partIds.set(Object.fromEntries(Object.entries(partIds).filter(([n]) => names.has(n))));
+  }
   await store.seen.set(seen);
   if (store.trust) await store.trust.set(trust);
 
@@ -328,9 +369,7 @@ export async function syncOnce(adapter, store) {
   //    no file in the folder (e.g. history restored from an old phone's backup),
   //    so nothing is ever stranded. Duplicates are harmless: events merge by id.
   //    Own records are signed; others keep the signature they came with.
-  const present = new Set(others.map((f) => f.name.slice(0, -FILE_SUFFIX.length)));
   let events = (await store.eventsToPublish(present)).sort((a, b) => (a.at || '').localeCompare(b.at || ''));
-  const keys = {};
   if (store.key) {
     const fresh = [];
     events = await Promise.all(events.map(async (e) => {
@@ -340,25 +379,44 @@ export async function syncOnce(adapter, store) {
       return signed;
     }));
     if (fresh.length && store.saveSigs) await store.saveSigs(fresh);
-    for (const e of events) if (e.deviceId !== store.deviceId && trust[e.deviceId]?.jwk) keys[e.deviceId] = trust[e.deviceId].jwk;
-    // Whoever reads a deactivation must be able to check the HQ device that signed it.
-    for (const r of locks) if (r.deviceId !== store.deviceId && trust[r.deviceId]?.jwk) keys[r.deviceId] = trust[r.deviceId].jwk;
   }
-  const licences = {};
-  for (const id of Object.keys(keys)) if (trust[id]?.licence) licences[id] = trust[id].licence;
+  /** What every file of this device starts with: who made it, and the keys needed to check what's in it. */
+  const header = (list, signers = []) => {
+    const keys = {};
+    const licences = {};
+    for (const { deviceId: id } of [...list, ...signers]) if (store.key && id !== store.deviceId && trust[id]?.jwk) keys[id] = trust[id].jwk;
+    for (const id of Object.keys(keys)) if (trust[id].licence) licences[id] = trust[id].licence;
+    return {
+      format: FORMAT, app: APP, deviceId: store.deviceId, deviceName: store.deviceName || '',
+      ...(store.key ? { deviceKey: store.key.publicJwk, keys } : {}),
+      ...(store.licenceCode ? { licence: store.licenceCode, licences } : {}),
+    };
+  };
+  let kept = { events, names: [], size: 0, waiting: [] };
+  if (store.parts) {
+    kept = await keepParts({
+      store, adapter, files: ownParts, events, problems, frozen: !!lock, limits: store.limits,
+      waitFor: notReady(trust, { inFolder: present, off: lockedDevices(locks) }),
+      build: (list, n) => JSON.stringify({ ...header(list), part: n, ...(store.locks ? { deviceLocks: [] } : {}), events: list }),
+      parse: async (text) => {
+        const doc = JSON.parse(text);
+        if (!obj(doc) || doc.app !== APP || !Array.isArray(doc.events)) throw new Error('not a GrandJob Sanidrain sync file');
+        return (await checkRecords(cleanEvents(doc.events).events, trust)).good;
+      },
+    });
+  }
   const lockAck = lock && store.key
     ? await signEvent({ type: 'lockack', deviceId: store.deviceId, at: new Date().toISOString(), data: { lock: lock.at } }, store.key.privateKey) : null;
   await adapter.write(own, JSON.stringify({
-    format: FORMAT, app: APP, deviceId: store.deviceId, deviceName: store.deviceName || '',
-    ...(store.key ? { deviceKey: store.key.publicJwk, keys } : {}),
-    ...(store.licenceCode ? { licence: store.licenceCode, licences } : {}),
+    ...header(kept.events, locks), // whoever reads a deactivation must be able to check the HQ device that signed it
     ...(store.locks ? { deviceLocks: locks } : {}),
     ...(lockAck ? { lockAck } : {}),
-    updatedAt: new Date().toISOString(), events,
+    ...(store.parts ? { parts: kept.names } : {}),
+    updatedAt: new Date().toISOString(), events: kept.events,
   }));
 
   if (store.after) await store.after(imported);
-  return { published: events.length, imported, devices: others.length + 1, problems, alerts, locked: !!lock };
+  return { published: events.length, imported, devices: mains.length + 1, problems, alerts, locked: !!lock, size: kept.size, parts: kept.names.length, waiting: kept.waiting };
 }
 
 // ---------------------------------------------------------------------------

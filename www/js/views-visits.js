@@ -1,7 +1,7 @@
 // Repeat visits: what's due, setting up a contract, starting a visit, reminders.
 //   /visits                 due, overdue and upcoming visits
 //   /contract/<id>[/<cust>] set up or edit a contract (new: /contract/new/<customerId>)
-import { db } from './db.js';
+import { db, isDemo } from './db.js';
 import { settings } from './settings.js';
 import { formatDateTime } from './report.js';
 import { syncSoon, thisDeviceLock } from './stock-service.js';
@@ -168,6 +168,7 @@ const LN = () => window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plu
 
 /** Phone: a notification at 8 am on each due date. Windows: a reminder when the app opens. */
 export async function scheduleReminders({ ask: askPermission = false } = {}) {
+  if (isDemo()) return { scheduled: 0 }; // keep the real reminders
   try {
     const [contracts, current, prefs] = await Promise.all([db.all('contracts'), settings.currentEngineer(), db.get('visitReminders')]);
     if (prefs?.off) return { scheduled: 0 };

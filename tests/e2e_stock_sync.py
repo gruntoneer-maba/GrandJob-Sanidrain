@@ -357,6 +357,46 @@ with sync_playwright() as p:
     expect(hq.locator('[data-power][data-to=off]')).to_be_visible()
     assert hq.locator('[data-off]').count() == 0
     print('deactivate and reactivate OK')
+
+    # ---------- Years of stock changes: old ones move to history files, totals stay the same
+    COUNT = int(os.environ.get('HISTORY', '9000'))
+    hq.evaluate("""async (count) => {
+      const { db } = await import('./js/db.js');
+      const m = (await db.allMaterials()).find((x) => x.name.startsWith('RatStop non-return valve 150'));
+      const at = Date.parse('2026-01-01');
+      for (let i = 0; i < count; i += 3000) {
+        await db.addMovements(Array.from({ length: Math.min(3000, count - i) }, (_, k) => ({
+          materialId: m.id, delta: (i + k) % 3 ? 1 : -1, reason: 'add', note: 'Delivery from the supplier', at: new Date(at + (i + k) * 1000).toISOString() })));
+      }
+    }""", COUNT)
+    total = """async () => {
+      const [{ db }, { computeStock }] = await Promise.all([import('./js/db.js'), import('./js/stock.js')]);
+      const m = (await db.allMaterials()).find((x) => x.name.startsWith('RatStop non-return valve 150'));
+      return [computeStock(await db.all('movements')).get(m.id).total, m.stock, (await db.all('movements')).length];
+    }"""
+    run = """async () => { const t = performance.now(); const r = await (await import('./js/stock-service.js')).runSync(); return { ms: Math.round(performance.now() - t), ...r }; }"""
+    first = hq.evaluate(run)
+    history = sorted(n for n in FOLDER if re.search(r'\.a\d{4}\.gjsync\.json$', n))
+    assert history and first['parts'] == len(history), (first, FOLDER.keys())
+    assert all(len(f['text'].encode()) < 5 * 1024 * 1024 for n, f in FOLDER.items() if n.endswith('.gjsync.json'))
+    took = eng.evaluate(run)
+    # (Both devices were set up from one backup, so copies of its records are reported as "changed".)
+    assert not took['problems'] and not [a for a in took['alerts'] if 'changed after' not in a], (took['problems'], took['alerts'])
+    a, b2 = hq.evaluate(total), eng.evaluate(total)
+    assert a == b2 and a[0] == a[1], (a, b2)
+    stamps = {n: FOLDER[n]['modified'] for n in history}
+    again = hq.evaluate(run)
+    later = eng.evaluate(run)
+    assert stamps == {n: FOLDER[n]['modified'] for n in history} and not later['imported']
+    print('sync times in ms: split', first['ms'], '· first read', took['ms'], '· after that', again['ms'], later['ms'])
+    hq.goto(APP + '#/')
+    hq.goto(APP + '#/admin/sync')
+    hq.wait_for_selector('.pin-keys, #syncSize')
+    if hq.locator('.pin-keys').count():
+        type_pin(hq, PIN)
+    expect(hq.locator('#syncSize')).to_contain_text('history file')
+    hq.locator('.card', has=hq.locator('#syncSize')).screenshot(path=os.path.join(SHOTS, '63-sync-size.png'))
+    print('history files OK:', len(history))
     b.close()
 
 if errors:
