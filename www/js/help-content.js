@@ -341,7 +341,13 @@ When there's an HQ device in the shared stock folder, engineers' surveys and sig
   - **Approve without emailing** marks it as reviewed, for example when it goes to the client another way. Share PDF and Save PDF are there too.
 - The report then says **Reviewed by HQ: name, date** under the signatures.
 
-A report is checked when it arrives: it must be signed by the engineer's device key, so one changed on the way, or made up, is ignored and listed under **Security**. Review on one HQ device. If the operations director has a phone and a PC, both see the report, and once one approves it, it leaves the list on the other. After HQ approves it, the photos are cleared from the shared folder.
+A report is checked when it arrives: it must be signed by the engineer's device key, so one changed on the way, or made up, is ignored and listed under **Security**. Review on one HQ device. If the operations director has a phone and a PC, both see the report, and once one approves it, it leaves the list on the other. After HQ approves it, the report is cleared from the shared folder.
+
+Reports are **encrypted** before they leave the engineer's phone. Only HQ devices can open them: other engineers, and anyone else who can see the shared folder, can't.
+
+- **Update the HQ devices first.** If no HQ device has a version that reads encrypted reports, finished reports wait on the engineer's phone and say so. Once an HQ device is updated and has synced, they go by themselves.
+- **A new or replaced HQ device** may show **Encrypted for other HQ devices** next to reports sent before it was added. They open after the engineer's phone, or another HQ device that has them, next syncs, and then the new device syncs.
+- **Unencrypted reports from older versions** are encrypted, and the old copy is emptied, when an updated HQ device syncs. Your cloud service may keep the earlier copy in its **version history** for a while. In Dropbox that is 30 days or more, depending on the plan. To remove it sooner, delete the emptied files ending in **.gjreview.json**, then open **Deleted files** on dropbox.com and choose **Permanently delete**. Don't delete files ending in **.gjsealed.json**, **.gjreviewkeys.json** or **.gjsync.json**.
 
 ## The HQ dashboard
 
@@ -702,7 +708,8 @@ Sanidrain Environmental A to Z Ltd is the **controller** of its own customers' p
 - **On the device:** in the app's private storage. Android's own device backup is switched off for the app, so data isn't copied to Google that way.
 - **Backups:** encrypted with your backup password (AES-256) before they leave the device, wherever they go.
 - **Report and survey PDFs:** **not** encrypted. They go only where you send them: by email, **Share**, **Save PDF to…**, or a folder in **Cloud storage**.
-- **Stock sync files** hold stock, tools, repeat visits and the **customer list** (names, contact details and sites), not photos or reports. Keep the shared folder to staff only.
+- **Stock sync files** hold stock, tools, repeat visits and the **customer list** (names, contact details and sites), plus a one-line summary of each job. They are signed but **not** encrypted, so keep the shared folder to staff only.
+- **Reports waiting for HQ review:** encrypted in the shared folder. Only HQ devices can open them.
 - **Sign-ins** (Google, Microsoft, Dropbox) are kept on the device and used only to reach the account you chose.
 
 ## Cloud and email providers

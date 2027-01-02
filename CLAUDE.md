@@ -95,11 +95,25 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
   contract, jobsum, review. The newest wins. A delete leaves an empty marker.
 - **HQ review** (`review.js`, review part of `stock-service.js`, `views-review.js`):
   engineers' finished surveys and signed jobs become a signed package,
-  `review-<jobId>-<survey|job>.gjreview.json`, with the record and all its photos,
+  encrypted in `review-<jobId>-<survey|job>.gjsealed.json`, with the record and all its photos,
   drawings and signatures. HQ imports it (it can't replace a job made on HQ, or
   another job's photos), edits it, approves or emails it, then overwrites the file
   with a small `done` marker. Review status is a signed shared `review` record.
   Review is on only when sync is set up and the folder has an HQ device.
+
+- **Reports for review are encrypted** (`review-crypto.js`, `review-box.js`): each HQ device has an
+  ECDH reading key (kv `reviewKey`, never leaves it). Its public half is in its sync file as
+  `reviewKey`, signed with the device's key. A report gets its own AES-256-GCM key, locked for each
+  real HQ device (`reviewReaders` in `stock-service.js` re-checks the HQ code and signature each time;
+  blocked and deactivated devices are left out). Never fall back to sending unencrypted: with no
+  HQ device able to read, reports wait in `reviewOutbox` and the screen says so.
+  - Files: `review-<jobId>-<kind>.gjsealed.json`. The new suffix is on purpose: older versions mark
+    `.gjreview.json` files they don't understand as read. HQ encrypts and blanks any
+    `.gjreview.json` it finds.
+  - HQ devices added later: whoever can open a waiting report keeps its key (kv `reviewKeys`) and
+    passes it on in its own `<deviceId>.gjreviewkeys.json`. Don't rewrite someone else's report
+    to add a reader: that could overwrite a newer one.
+  - Still readable in the folder: the sync files (customers, job summaries, stock, tools).
 
 - **Deactivating a device** (`device-lock.js`, `views-lock.js`, lock part of
   `stock-service.js`): an HQ device signs an off/on record, kept in kv `deviceLocks` and
@@ -205,7 +219,7 @@ both Sanidrain and Infinite Technology. Ask whether to port them across.
 npm test                         # unit tests
 npm run dev                      # http://localhost:8787/www/
 cd tests && python3 e2e_app.py   # full browser flow first (writes the backup the others use)
-python3 e2e_tablet.py; python3 e2e_desktop.py; python3 e2e_stock_sync.py; python3 e2e_android_sync.py; python3 e2e_help.py
+python3 e2e_tablet.py; python3 e2e_desktop.py; python3 e2e_stock_sync.py; python3 e2e_android_sync.py; python3 e2e_help.py; python3 e2e_review_encryption.py
 node ../scripts/make-demo.mjs out/demo.gjbackup && python3 e2e_demo.py
 ```
 

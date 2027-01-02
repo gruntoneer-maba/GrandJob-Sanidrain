@@ -7,6 +7,7 @@
 // my file, read everybody else's, add in any changes not seen before.
 // Once that file gets big, its oldest changes move to history files (sync-parts.js).
 import { cleanLocks, lockedDevices } from './device-lock.js';
+import { checkReviewKey } from './review-crypto.js';
 import { partOf, keepParts, notReady } from './sync-parts.js';
 
 export const FILE_SUFFIX = '.gjsync.json';
@@ -183,6 +184,7 @@ export function needsHq(e, prev = null) {
  *         current?(type, id)                   the saved version of a tool (to see what an edit changed)
  *         endorsed?() → Set                    older records HQ has vouched for
  *         locks?: {merge(records) → all}       devices HQ has switched off (see device-lock.js)
+ *         reviewKey?: record | null            HQ devices: the public key for encrypting reports to them (see review-crypto.js)
  *         parts?: {get(), set()}                this device's history files (see sync-parts.js); needs eventIds and getEvents
  *         partIds?: {get(), set()}              ids in other devices' history files: name → [id]
  *         eventIds?() → Set, getEvents?(ids), limits?}
@@ -203,6 +205,11 @@ export async function syncOnce(adapter, store) {
   // First round after the update that added deactivation: read every file once more,
   // in case an older version skipped over a deactivation in a file that hasn't changed.
   if (store.locks && !seen['#locks']) seen = { '#locks': '1' };
+  // Same after the update that encrypts reports: an older version didn't keep HQ's reading key.
+  if (store.reviewKey !== undefined && !seen['#reviewKey']) {
+    seen = Object.fromEntries(Object.entries(seen).filter(([n]) => n.startsWith('#') || partOf(n)));
+    seen['#reviewKey'] = '1';
+  }
   const trust = { ...((await store.trust?.get()) || {}) };
   if (store.key) trust[store.deviceId] = { ...trust[store.deviceId], jwk: store.key.publicJwk, name: store.deviceName || trust[store.deviceId]?.name || '', self: true };
   if (store.key && store.myHq) trust[store.deviceId] = { ...trust[store.deviceId], hq: store.myHq, licence: store.licenceCode };
@@ -250,6 +257,7 @@ export async function syncOnce(adapter, store) {
         t.fileAt = str(doc.updatedAt, 40) ? doc.updatedAt : '';
         t.size = text.length;
         t.canSplit = Array.isArray(doc.parts);
+        if (await checkReviewKey(doc.reviewKey, fileDevice, t.jwk)) t.reviewKey = doc.reviewKey; // signed, so it can't be swapped in the folder
         t.parts = (t.canSplit ? doc.parts : []).filter((n) => str(n) && partOf(n)?.device === fileDevice).slice(0, 1000);
       }
       // HQ codes offered by this file (its own, and those of devices it passes on for).
@@ -411,6 +419,7 @@ export async function syncOnce(adapter, store) {
     ...header(kept.events, locks), // whoever reads a deactivation must be able to check the HQ device that signed it
     ...(store.locks ? { deviceLocks: locks } : {}),
     ...(lockAck ? { lockAck } : {}),
+    ...(store.reviewKey ? { reviewKey: store.reviewKey } : {}),
     ...(store.parts ? { parts: kept.names } : {}),
     updatedAt: new Date().toISOString(), events: kept.events,
   }));
