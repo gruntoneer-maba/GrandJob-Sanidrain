@@ -199,7 +199,7 @@ async function viewList({ selected = '' } = {}) {
           <div class="client">${h(r.clientName || '')}</div>
           <div class="what">${h(r.kind === 'survey' ? 'Survey report' : 'Job report')}${r.site ? ` · ${h(r.site)}` : ''}</div>
           <div class="meta"><span>${h(r.ref)}</span><span>${h(r.engineerName)}</span><span>${h(formatDateTime(r.sentAt))}</span>
-          <span class="state">${r.here ? 'For review' : 'On its way: arrives at the next sync'}</span></div>`;
+          <span class="state">${r.here ? 'For review' : r.locked ? 'Encrypted for other HQ devices. Opens here once the engineer’s device or another HQ device syncs' : 'On its way: arrives at the next sync'}</span></div>`;
         return r.here ? `<button class="docket review" data-go="/${r.kind === 'survey' ? 'survey' : 'job'}/${h(r.jobId)}">${inner}</button>` : `<div class="docket review waiting">${inner}</div>`;
       }).join('') : `<div class="empty"><strong>Nothing to review</strong>${q ? `Nothing matches “${h(q)}”.` : 'Surveys and signed jobs from engineers appear here before they go to the customer or client.'}</div>`;
       $$('[data-go]', $('#list')).forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));

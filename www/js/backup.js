@@ -18,7 +18,7 @@ const ITERATIONS = 200000;
 // including the client companies and their report layouts.
 export const SETUP_KV = ['company', 'clients', 'terms', 'smtp', 'emailTemplate', 'surveyEmailTemplate', 'engineers', 'materialFields', 'pin', 'backup', 'setupDone', 'expenseSettings', 'stockSettings', 'syncSettings'];
 // Never restored onto another phone: which engineer uses *this* phone.
-const DEVICE_KV = ['installId', 'licence', 'syncKey', 'hqEndorsed', 'deviceLocks', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'reportCloud', 'reportCloudAuth', 'reportCloudQueue', 'syncSeen', 'syncSeeded', 'syncParts', 'syncPartIds', 'expenseEngineerId', 'reviewOutbox', 'reviewClear', 'reviewSeen'];
+const DEVICE_KV = ['installId', 'licence', 'syncKey', 'hqEndorsed', 'deviceLocks', 'currentEngineerId', 'deviceId', 'deviceName', 'cloudAuth', 'mailAuth', 'reportCloud', 'reportCloudAuth', 'reportCloudQueue', 'syncSeen', 'syncSeeded', 'syncParts', 'syncPartIds', 'expenseEngineerId', 'reviewOutbox', 'reviewClear', 'reviewSeen', 'reviewKey', 'reviewKeys', 'reviewGrants'];
 
 async function deriveKey(password, salt) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -150,6 +150,7 @@ export async function applyRestore(db, { meta, blobs }, { mode = 'all' } = {}) {
     // The stock history is now the backup's: read every sync file again, or records
     // from files that haven't changed since would be missed.
     delete keepDevice.syncSeen;
+    delete keepDevice.reviewSeen; // same for reports waiting for review
     await db.clear(['kv']);
     await db.bulkPut('jobs', meta.stores?.jobs || []);
     await db.bulkPut('materials', meta.stores?.materials || []);

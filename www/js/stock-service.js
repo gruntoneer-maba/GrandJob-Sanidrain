@@ -226,7 +226,8 @@ async function editTrust(id, fn) {
   await db.set('syncSeen', {}); // read every file again with the new rules
 }
 export const blockDevice = (id, blocked = true) => editTrust(id, (t) => ({ ...t, blocked }));
-export const acceptNewKey = (id) => editTrust(id, (t) => ({ ...t, jwk: t.pendingJwk || t.jwk, pendingJwk: undefined, keyChangedAt: new Date().toISOString() }));
+export const acceptNewKey = (id) => editTrust(id, (t) => ({ ...t, jwk: t.pendingJwk || t.jwk, pendingJwk: undefined, keyChangedAt: new Date().toISOString(),
+  ...(t.pendingJwk ? { hq: undefined, licence: undefined, reviewKey: undefined } : {}) })); // the new key has to prove it's HQ again
 
 export async function syncAlerts() { return (await db.get('syncAlerts')) || []; }
 export const clearSyncAlerts = () => db.set('syncAlerts', []);
@@ -237,6 +238,8 @@ async function addAlerts(list) {
   const next = [...list.map((text) => ({ text, at })), ...cur.filter((a) => !list.includes(a.text))].slice(0, 30);
   await db.set('syncAlerts', next);
 }
+
+export const HQ_NEEDS_UPDATE = 'HQ has to update GrandJob and sync first, so reports can be sent encrypted. They then go by themselves.';
 
 let running = null;
 let again = false;
@@ -260,6 +263,7 @@ export function runSync({ quiet = false } = {}) {
       const me = await deviceInfo();
       const wasLocked = !!(await thisDeviceLock());
       const eng = await settings.currentEngineer();
+      const [key, hq] = [await deviceKey(), await hqContext()];
       const result = await syncOnce(adapterFor(s), {
         deviceId: me.id,
         deviceName: me.name || eng?.name || '',
@@ -267,16 +271,17 @@ export function runSync({ quiet = false } = {}) {
         importEvents: (ev) => db.importEvents(ev),
         seen: { get: async () => (await db.get('syncSeen')) || {}, set: (v) => db.set('syncSeen', v) },
         after: () => db.recomputeStock(computeStock),
-        key: await deviceKey(),
+        key,
         trust: { get: async () => (await db.get('syncTrust')) || {}, set: (v) => db.set('syncTrust', v) },
         knownSigs: () => db.knownSigs(),
         idsFrom: (id) => db.idsFrom(id),
         saveSigs: (ev) => db.saveSigs(ev),
-        ...(await hqContext()),
+        ...hq,
         checkLicence: (code, jwk) => hqFromCode(code, jwk),
         current: (type, id) => db.getRec(SHARED[type], id),
         endorsed: () => endorsedIds(),
         locks: { merge: mergeLockRecords },
+        reviewKey: hq.myHq ? await reviewKeyRecord(await ownReviewKey(), me.id, key.privateKey) : null,
         parts: { get: () => db.get('syncParts'), set: (v) => db.set('syncParts', v) },
         partIds: { get: () => db.get('syncPartIds'), set: (v) => db.set('syncPartIds', v) },
         eventIds: () => db.eventIds(),
@@ -288,6 +293,7 @@ export function runSync({ quiet = false } = {}) {
         const rv = await reviewRound(adapterFor(s));
         await addAlerts(rv.alerts);
         Object.assign(result, { reviewsSent: rv.sent, reviewsIn: rv.got });
+        if (rv.held) result.problems.push(`${rv.held} report${rv.held === 1 ? ' is' : 's are'} waiting on this device. ${HQ_NEEDS_UPDATE}`);
       } catch (e) { result.problems.push(`Reports for review: ${e.message || e}`); }
       await saveSyncSettings({
         lastSyncAt: new Date().toISOString(), lastError: result.problems.length ? result.problems.join('; ') : null,
@@ -329,11 +335,10 @@ export function startAutoSync() {
 
 // ---------------------------------------------------------------- HQ review of reports
 
-import {
-  REVIEW_SUFFIX, KINDS, reviewId, reviewFileName, reviewRecord, buildPackage, readPackage, doneMarker, mergeIncoming,
-  blobToB64, b64ToBlob,
-} from './review.js';
-import { signEvent, verifyEvent } from './stock-sync.js';
+import { reviewId, reviewRecord } from './review.js';
+import { makeReviewKey, reviewKeyRecord, checkReviewKey } from './review-crypto.js';
+import { addToOutbox, pushReports, clearReports, pullReports, passOnKeys, sealedFileName } from './review-box.js';
+import { signEvent } from './stock-sync.js';
 
 /** Reports from this device go to HQ first: there is an HQ device in the folder, and this isn't one. */
 export async function reviewNeeded() {
@@ -350,9 +355,7 @@ export async function sendForReview(job, kind) {
   const { allClients } = await import('./clients.js');
   const clientName = (await allClients()).find((c) => c.id === job.clientId)?.name || '';
   await db.putShared('review', reviewRecord(job, kind, { status: 'waiting', deviceId: me.id, clientName, prev: prev?.status === 'waiting' ? prev : null }));
-  const out = (await db.get('reviewOutbox')) || [];
-  if (!out.some((o) => o.jobId === job.id && o.kind === kind)) out.push({ jobId: job.id, kind });
-  await db.set('reviewOutbox', out);
+  await addToOutbox(db, job.id, kind);
   syncSoon(500);
 }
 
@@ -381,96 +384,53 @@ export async function markReviewed(job, kind) {
 export async function reviewQueue() {
   const recs = await db.all('reviews').catch(() => []);
   const jobs = new Map((await db.allJobs()).map((j) => [j.id, j]));
+  const keys = (await db.get('reviewKeys')) || {};
+  const locked = (r) => { const k = keys[sealedFileName(r.jobId, r.kind)]; return !!k && !k.key; };
   return recs.filter((r) => r.status === 'waiting' && !r.deleted)
-    .map((r) => ({ ...r, here: jobs.has(r.jobId) && (!!jobs.get(r.jobId).reviewIn?.[r.kind]) }))
+    .map((r) => ({ ...r, here: jobs.has(r.jobId) && (!!jobs.get(r.jobId).reviewIn?.[r.kind]), locked: locked(r) }))
     .sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || ''));
 }
 
-async function pushOutbox(adapter, key, me) {
-  const out = (await db.get('reviewOutbox')) || [];
-  const left = [];
-  let sent = 0;
-  let problem = null;
-  for (const o of out) {
-    const job = await db.getJob(o.jobId);
-    if (!job) continue;
-    try {
-      const blobs = await Promise.all((await db.blobsForJob(job.id)).filter((b) => b.blob).map(async (b) => ({
-        id: b.id, jobId: b.jobId, kind: b.kind, type: b.blob.type || 'image/jpeg', data: await blobToB64(b.blob),
-      })));
-      const pkg = await signEvent(buildPackage({ job, kind: o.kind, blobs, deviceId: me.id, deviceName: me.name || '' }), key.privateKey);
-      await adapter.write(reviewFileName(job.id, o.kind), JSON.stringify(pkg));
-      job.reviewSent = { ...(job.reviewSent || {}), [o.kind]: pkg.sentAt };
-      await db.putRec('jobs', job);
-      sent++;
-    } catch (e) {
-      left.push(o);
-      problem = e;
-    }
-  }
-  await db.set('reviewOutbox', left);
-  if (problem) throw problem; // the rest goes at the next sync
-  return sent;
+/** This HQ device's key for reading reports (made once; the private half can't be read out). */
+async function ownReviewKey() {
+  let k = await db.get('reviewKey');
+  if (!k?.privateKey || !k?.publicJwk) { k = await makeReviewKey(); await db.set('reviewKey', k); }
+  return k;
 }
 
-async function clearDone(adapter, files, by) {
-  const clear = (await db.get('reviewClear')) || [];
-  const left = [];
-  for (const c of clear) {
-    const name = reviewFileName(c.jobId, c.kind);
-    if (!files.some((x) => x.name === name)) continue;
-    try { await adapter.write(name, JSON.stringify(doneMarker({ id: reviewId(c.jobId, c.kind), jobId: c.jobId, kind: c.kind }, by))); } catch { left.push(c); }
+/**
+ * The HQ devices that can read a report: activated with a real HQ code, with a
+ * reading key signed by that device, and not blocked or deactivated. All of it is
+ * checked here each time, never taken from a flag in the shared folder.
+ */
+async function reviewReaders() {
+  const [trust, off, me, hq] = await Promise.all([db.get('syncTrust'), deactivatedDevices(), deviceInfo(), hqStatus()]);
+  const readers = [];
+  for (const [id, t] of Object.entries(trust || {})) {
+    if (id === me.id || t.blocked || off.has(id) || !t.reviewKey) continue;
+    if (!(await hqFromCode(t.licence, t.jwk)) || !(await checkReviewKey(t.reviewKey, id, t.jwk))) continue;
+    readers.push({ id, jwk: t.reviewKey.data.jwk });
   }
-  await db.set('reviewClear', left);
+  if (hq.me) readers.push({ id: me.id, jwk: (await ownReviewKey()).publicJwk });
+  return readers;
 }
 
-/** HQ: bring in packages from engineers' devices. */
-async function pullInbox(adapter, files, trust) {
-  const seen = (await db.get('reviewSeen')) || {};
-  const alerts = [];
-  let got = 0;
-  const list = files.filter((f) => f.name.endsWith(REVIEW_SUFFIX) && seen[f.name] !== String(f.modified || ''))
-    .sort((a, b) => Number(b.name.endsWith(`-survey${REVIEW_SUFFIX}`)) - Number(a.name.endsWith(`-survey${REVIEW_SUFFIX}`))); // surveys first
-  for (const f of list) {
-    let pkg;
-    try { pkg = readPackage(await adapter.read(f)); } catch { continue; } // try again next round
-    seen[f.name] = String(f.modified || '');
-    if (!pkg || pkg.done) continue;
-    if (f.name !== reviewFileName(pkg.jobId, pkg.kind)) continue;
-    const t = trust[pkg.deviceId];
-    if (!t?.jwk || t.blocked || !(await verifyEvent(pkg, t.jwk))) {
-      alerts.push(`A ${pkg.kind} report for review in ${f.name} isn’t signed by a known device. It was ignored.`);
-      continue;
-    }
-    const local = await db.getJob(pkg.jobId);
-    if (local?.reviewIn?.[pkg.kind] === pkg.sentAt) continue;
-    if (local && !local.reviewIn) { // never let a package replace a job made on this device
-      alerts.push(`A report for review from ${t.name || 'a device'} has the same id as a job made on this device. It was ignored.`);
-      continue;
-    }
-    for (const b of pkg.blobs) {
-      const had = await db.getBlob(b.id);
-      if (had && had.jobId !== pkg.jobId) continue; // another job's photo: leave it alone
-      await db.putBlob({ id: b.id, jobId: b.jobId, kind: b.kind, blob: b64ToBlob(b.data, b.type) });
-    }
-    const merged = mergeIncoming(local, pkg.record, pkg.kind);
-    merged.reviewIn = { ...(local?.reviewIn || {}), [pkg.kind]: pkg.sentAt };
-    merged.reviewFrom = { ...(local?.reviewFrom || {}), [pkg.kind]: { device: t.name || pkg.deviceName || '', at: pkg.sentAt } };
-    await db.putRec('jobs', merged);
-    got++;
-  }
-  await db.set('reviewSeen', seen);
-  return { got, alerts };
-}
+/** Engineer: is there an HQ device that can read encrypted reports? If not, they wait on this device. */
+export const hqCanRead = async () => (await reviewReaders()).length > 0;
 
 /** One review round, after the stock sync (so new devices' keys are known). */
 async function reviewRound(adapter) {
-  const [me, hq, key, trust] = await Promise.all([deviceInfo(), hqStatus(), deviceKey(), db.get('syncTrust')]);
-  const sent = await pushOutbox(adapter, key, me);
-  if (!hq.me || (await thisDeviceLock())) return { sent, got: 0, alerts: [] };
+  const [me, hq, key, trust, readers] = await Promise.all([deviceInfo(), hqStatus(), deviceKey(), db.get('syncTrust'), reviewReaders()]);
+  const ctx = { adapter, db, me, signingKey: key.privateKey, trust: trust || {}, hqName: hq.name, reviewKey: hq.me ? await ownReviewKey() : null, readers };
+  const { sent, held } = await pushReports(ctx);
+  if (!hq.me || (await thisDeviceLock())) {
+    await passOnKeys(ctx);
+    return { sent, held, got: 0, alerts: [] };
+  }
   const files = await adapter.list();
-  await clearDone(adapter, files, hq.name);
-  const r = await pullInbox(adapter, files, trust || {});
+  await clearReports(ctx, files);
+  const r = await pullReports(ctx, files);
   if (r.got) window.dispatchEvent?.(new Event('gj:changed'));
-  return { sent, ...r };
+  await passOnKeys(ctx);
+  return { sent, held, ...r };
 }

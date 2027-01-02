@@ -194,7 +194,9 @@ with sync_playwright() as p:
     assert 'Warehouse / HQ\n11 each' in txt and 'Ciara Walsh’s van\n2 each' in txt and 'Total\n13 each' in txt, txt
     hq.screenshot(path=os.path.join(SHOTS, '54-hq-locations.png'), full_page=True)
     assert len([n for n in FOLDER if n.endswith('.gjsync.json')]) == 2, list(FOLDER)
-    assert len([n for n in FOLDER if n.endswith('.gjreview.json')]) == 2, list(FOLDER)
+    reports = {n: f['text'] for n, f in FOLDER.items() if n.startswith('review-')}
+    assert len(reports) == 2 and all(n.endswith('.gjsealed.json') for n in reports), list(FOLDER)
+    assert not any(w in t for t in reports.values() for w in ['Aoife', 'Kelly', 'Example Lane', 'RatStop', 'Ciara']), 'a report is readable in the folder'
     print('HQ totals OK: warehouse 11, Ciara van 2, total 13')
 
     # ---------- HQ review: the survey and the job came in for review
@@ -238,7 +240,7 @@ with sync_playwright() as p:
     expect(hq.locator('.review-mark')).to_contain_text('Reviewed by HQ office')
     hq.goto(APP + '#/van')
     sync_now(hq)
-    assert all(json.loads(f['text']).get('done') for n, f in FOLDER.items() if n.endswith('.gjreview.json')), 'review files not cleared'
+    assert all(json.loads(f['text']).get('done') for n, f in FOLDER.items() if n.startswith('review-')), 'review files not cleared'
     hq.goto(APP + '#/reviews')
     expect(hq.locator('#list')).to_contain_text('Nothing to review')
     # the engineer sees it was reviewed

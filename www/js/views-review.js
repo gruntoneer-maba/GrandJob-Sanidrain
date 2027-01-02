@@ -4,7 +4,7 @@
 import { $, h, toast, go, ask } from './ui.js';
 import { db } from './db.js';
 import { formatDateTime } from './report.js';
-import { hqStatus, reviewNeeded, getReview, sendForReview, finishReview, markReviewed } from './stock-service.js';
+import { hqStatus, reviewNeeded, getReview, sendForReview, finishReview, markReviewed, hqCanRead, HQ_NEEDS_UPDATE } from './stock-service.js';
 import { statusText, kindLabel } from './review.js';
 import { emailFlow } from './report-actions.js';
 
@@ -54,7 +54,7 @@ export async function reviewPanel(job, kind) {
   // Engineer's device while reports go to HQ
   if (needed && !hq.me) {
     const waitingToGo = ((await db.get('reviewOutbox')) || []).some((o) => o.jobId === job.id && o.kind === kind);
-    const text = waitingToGo ? 'Waiting to go to HQ. It is sent at the next sync.' : rec ? statusText(rec) : '';
+    const text = waitingToGo ? ((await hqCanRead()) ? 'Waiting to go to HQ. It is sent at the next sync.' : `Waiting to go to HQ. ${HQ_NEEDS_UPDATE}`) : rec ? statusText(rec) : '';
     return {
       canSend: false,
       html: `<div class="card review-card${rec?.status && rec.status !== 'waiting' ? ' ok' : ''}" id="reviewCard">
