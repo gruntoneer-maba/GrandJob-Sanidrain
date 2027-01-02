@@ -6,7 +6,8 @@ import { settings, formatMoney } from './settings.js';
 import { formatDateTime } from './report.js';
 import { helpButton } from './views-help.js';
 import { isLowStock } from './materials.js';
-import { stockLevels, syncConfigured, syncSettings, syncAlerts, hqStatus, runSync, reviewQueue } from './stock-service.js';
+import { stockLevels, syncConfigured, syncSettings, syncAlerts, hqStatus, runSync, reviewQueue, deactivatedDevices } from './stock-service.js';
+import { offNote, offButton, wireOffButtons } from './views-lock.js';
 import { toolWarnings, TOOL_STATUS, holderName } from './tools.js';
 import { dueState, dueText, sortByDue } from './contracts.js';
 import { dashboardFigures, ageDays } from './hq.js';
@@ -38,7 +39,8 @@ export async function viewHq() {
   const low = materials.filter((m) => m.active !== false && isLowStock({ ...m, stock: levels.get(m.id)?.total ?? m.stock }));
   const toolWarn = toolWarnings(tools, now);
   const connected = syncConfigured(sync);
-  const devices = Object.entries(trust || {}).filter(([, t]) => !t.self).map(([id, t]) => ({ id, ...t }))
+  const off = await deactivatedDevices();
+  const devices = Object.entries(trust || {}).filter(([, t]) => !t.self).map(([id, t]) => ({ id, ...t, off: off.get(id) || null }))
     .sort((a, b) => (b.lastSeen || '').localeCompare(a.lastSeen || ''));
   const maxDay = Math.max(1, ...f.days.map((d) => d.n));
 
@@ -94,13 +96,15 @@ export async function viewHq() {
 
         <div class="card"><h2>Devices</h2>
           ${devices.length ? `<div class="lines">${devices.map((d) => `<div class="line static"><span class="line-main"><span class="line-name">${h(d.name || 'Device')}${d.hq ? ` <span class="pill">HQ${d.hq.name ? ` · ${h(d.hq.name)}` : ''}</span>` : ''}${d.blocked ? ' <span class="neg">blocked</span>' : ''}</span>
-            <span class="line-sub">Last change seen ${h(ago(d.lastSeen ? Date.parse(d.lastSeen) : 0))}</span></span></div>`).join('')}</div>` : `<p class="hint">${connected ? 'No other devices in the shared folder yet.' : 'Stock sync is off.'}</p>`}
+            <span class="line-sub">Last change seen ${h(ago(d.lastSeen ? Date.parse(d.lastSeen) : 0))}</span>${offNote(d)}</span>${hq.me && connected ? `<span class="line-right">${offButton(d)}</span>` : ''}</div>`).join('')}</div>` : `<p class="hint">${connected ? 'No other devices in the shared folder yet.' : 'Stock sync is off.'}</p>`}
           ${alerts.length ? `<p class="error-text">${alerts.length} security warning${alerts.length === 1 ? '' : 's'}. <button class="link" data-go="/admin/sync">See them</button></p>` : ''}
           <p class="hint">${hq.me ? `This is an HQ device for ${h(hq.name)}.` : hq.mode ? '' : 'No HQ devices yet.'} Last sync on this device: ${h(sync.lastSyncAt ? formatDateTime(sync.lastSyncAt) : 'never')}.</p>
         </div>
       </div>
     </main>`);
 
+  const at = location.hash;
+  wireOffButtons(() => { if (location.hash === at) viewHq(); });
   $$('[data-scroll]').forEach((b) => b.addEventListener('click', () => document.querySelector(b.dataset.scroll)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
   $('#refresh')?.addEventListener('click', async () => {
     const btn = $('#refresh');

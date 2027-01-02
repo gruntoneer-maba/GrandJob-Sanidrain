@@ -316,6 +316,20 @@ The operations director can be HQ on a **phone and a PC** at the same time. Make
 
 The first time a device becomes HQ, it vouches for the HQ-type changes other devices made before there was an HQ device, so every device keeps the same stock history.
 
+## Deactivate a lost device or a leaver's device
+
+An HQ device can lock GrandJob Sanidrain on any other device in the shared folder, including another HQ device:
+
+1. Open **Settings → HQ dashboard** and find the device under **Devices**. The same button is in **Stock locations and sync**, under **Security**.
+2. Tap **Deactivate** and confirm.
+3. When that device next syncs, it sends its latest work to the folder and locks. The list then changes from **Not locked yet** to **Locked**.
+
+A locked device shows only a **Device deactivated** screen, even after a restart. Nothing on it is erased. To undo it, tap **Reactivate** on any HQ device. The locked device opens again at its next sync, or when someone taps **Check again** on it.
+
+> Deactivating works through the shared folder. A device that stays offline, has stopped syncing or has lost access to the folder can't lock. Wait for **Locked** before you take away its access to the folder. If a phone was stolen, take away its access and erase it with Google's Find My Device straight away instead of waiting.
+
+Only HQ devices can deactivate or reactivate. Each request is signed, so one made up or changed by hand in the folder is ignored. The device needs a version of the app with this feature.
+
 ## Reports for review
 
 When there's an HQ device in the shared stock folder, engineers' surveys and signed jobs go to **HQ first**, not straight to the customer or client company.
@@ -539,7 +553,7 @@ When GrandJob Sanidrain opens, a few seconds after any stock change, every 5 min
 ## New, replaced and lost devices
 
 - **New device:** set it up as above. It reads the whole history from the folder.
-- **Replaced or lost phone:** set up the new phone the same way. The old phone's changes stay in the folder and still count.
+- **Replaced or lost phone:** set up the new phone the same way. The old phone's changes stay in the folder and still count. If the old phone is lost, **Deactivate** it from an HQ device. See [[hq|HQ devices]].
 - **Stopping a device:** **Stop syncing on this device**. Its earlier changes still count on the other devices.
 
 > Don't delete files from the shared folder. It doesn't undo anything: other devices keep a copy of every change and put it back.
@@ -556,7 +570,8 @@ Every stock record is **signed** by the device that made it, with a key that nev
 The warnings appear under **Security** in **Stock locations and sync**. That card also lists every device in the folder, with a short key code such as **4F2A-91C0**. You can check a code against the one shown on that device's own screen.
 
 - **Accept new key:** only when you know a device was reset or replaced. Its records signed with the new key are then accepted.
-- **Block:** that device's new records are ignored from now on. Its earlier records are kept.
+- **Block:** that device's new records are ignored from now on. Its earlier records are kept. The device itself keeps working.
+- **Deactivate** (HQ devices only): locks the app on that device when it next syncs. See [[hq|HQ devices]].
 
 Tools, customers and repeat visits are shared and signed in the same way.
 
@@ -694,7 +709,7 @@ Google, Microsoft, Dropbox, Box and similar services store data for Sanidrain, s
 ## Keeping it safe
 
 - Keep the admin PIN, the backup password and the activation code tool private.
-- Lock phones with a PIN or fingerprint. If a device is lost, tell the office: change the passwords of the cloud accounts it used and sign it out of them.
+- Lock phones with a PIN or fingerprint. If a device is lost, tell the office: deactivate it from an HQ device ([[hq|how]]), change the passwords of the cloud accounts it used and sign it out of them.
 - Reports are normally kept for 6 years for tax and accounting, then deleted.
 `,
   },

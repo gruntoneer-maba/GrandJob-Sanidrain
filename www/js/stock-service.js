@@ -7,6 +7,7 @@ import {
   resolveOneDriveFolder, googleFolderId, keyFingerprint, needsHq,
 } from './stock-sync.js';
 import { accessToken, authedFetch, currentAuth } from './cloud-auth.js';
+import { mergeLocks, lockedDevices, nextLockTime } from './device-lock.js';
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${[...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('')}`);
 
@@ -171,11 +172,45 @@ export async function hqStatus() {
   return { me, name: me ? lic.name : '', mode: me || others.length > 0, hqDevices: others };
 }
 
+// ---------------------------------------------------------------- deactivated devices
+
+let lockWrites = Promise.resolve();
+/** Add deactivation records (one write at a time, so a sync can't undo a tap). */
+function mergeLockRecords(records) {
+  const next = lockWrites.then(async () => {
+    const have = (await db.get('deviceLocks')) || [];
+    const all = mergeLocks(have, records);
+    if (records.length) await db.set('deviceLocks', all);
+    return all;
+  });
+  lockWrites = next.catch(() => {});
+  return next;
+}
+
+/** Devices HQ has switched off: Map id → {at, by}. */
+export const deactivatedDevices = async () => lockedDevices(await db.get('deviceLocks'));
+
+/** Set when HQ has switched this device off: {at, by}, otherwise null. */
+export async function thisDeviceLock() {
+  const records = await db.get('deviceLocks');
+  return records?.length ? lockedDevices(records).get((await deviceInfo()).id) || null : null;
+}
+
+/** HQ: switch another device off, or on again. It happens when that device next syncs. */
+export async function setDeviceOff(id, off) {
+  const [hq, me, key] = await Promise.all([hqStatus(), deviceInfo(), deviceKey()]);
+  if (!hq.me) throw new Error('Only an HQ device can do this.');
+  if (id === me.id) throw new Error('A device can’t deactivate itself. Use another HQ device.');
+  const at = nextLockTime(await db.get('deviceLocks'), id);
+  await mergeLockRecords([await signEvent({ id: `lock:${me.id}:${id}`, type: 'device', deviceId: me.id, at, data: { id, off, by: hq.name || 'HQ' } }, key.privateKey)]);
+}
+
 /** Devices this one knows, with their key fingerprints and any warnings. */
 export async function trustedDevices() {
   const trust = (await db.get('syncTrust')) || {};
+  const off = await deactivatedDevices();
   return Promise.all(Object.entries(trust).map(async ([id, t]) => ({
-    id, ...t, fingerprint: t.jwk ? await keyFingerprint(t.jwk) : '', pendingFingerprint: t.pendingJwk ? await keyFingerprint(t.pendingJwk) : '',
+    id, ...t, off: off.get(id) || null, fingerprint: t.jwk ? await keyFingerprint(t.jwk) : '', pendingFingerprint: t.pendingJwk ? await keyFingerprint(t.pendingJwk) : '',
   })));
 }
 
@@ -219,6 +254,7 @@ export function runSync({ quiet = false } = {}) {
     try {
       if (!(await db.get('syncSeeded'))) { await db.seedEvents(); await db.set('syncSeeded', true); }
       const me = await deviceInfo();
+      const wasLocked = !!(await thisDeviceLock());
       const eng = await settings.currentEngineer();
       const result = await syncOnce(adapterFor(s), {
         deviceId: me.id,
@@ -236,8 +272,10 @@ export function runSync({ quiet = false } = {}) {
         checkLicence: (code, jwk) => hqFromCode(code, jwk),
         current: (type, id) => db.getRec(SHARED[type], id),
         endorsed: () => endorsedIds(),
+        locks: { merge: mergeLockRecords },
       });
       await addAlerts(result.alerts);
+      if (result.locked !== wasLocked) notify(); // lock (or open) the screen now, before any reports are sent
       try {
         const rv = await reviewRound(adapterFor(s));
         await addAlerts(rv.alerts);
@@ -421,7 +459,7 @@ async function pullInbox(adapter, files, trust) {
 async function reviewRound(adapter) {
   const [me, hq, key, trust] = await Promise.all([deviceInfo(), hqStatus(), deviceKey(), db.get('syncTrust')]);
   const sent = await pushOutbox(adapter, key, me);
-  if (!hq.me) return { sent, got: 0, alerts: [] };
+  if (!hq.me || (await thisDeviceLock())) return { sent, got: 0, alerts: [] };
   const files = await adapter.list();
   await clearDone(adapter, files, hq.name);
   const r = await pullInbox(adapter, files, trust || {});

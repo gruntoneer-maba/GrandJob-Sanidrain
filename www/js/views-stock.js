@@ -14,6 +14,7 @@ import { keyFingerprint } from './stock-sync.js';
 import { PROVIDERS, providerReady, signIn, signOut, currentAuth } from './cloud-auth.js';
 import { isDesktop, isNative } from './native.js';
 import { requireAdmin } from './admin-lock.js';
+import { offNote, offButton, wireOffButtons } from './views-lock.js';
 import { h, $, $$, render, go, bar, toast, ask, sheet, friendlyError, ICON } from './ui.js';
 
 const fmt = (n) => String(Math.round((Number(n) || 0) * 1000) / 1000);
@@ -212,8 +213,8 @@ export async function viewStockSync() {
   const others = devices.filter((d) => d.id !== me.id).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const deviceRow = (d) => `<div class="line static">
     <span class="line-main"><span class="line-name">${h(d.name || 'Unnamed device')}${d.hq ? ` <span class="pill">HQ${d.hq.name ? ` · ${h(d.hq.name)}` : ''}</span>` : ''}${d.blocked ? ' · <span class="neg">blocked</span>' : ''}</span>
-      <span class="line-sub">${d.fingerprint ? `Key ${h(d.fingerprint)}` : 'Not signing yet (older version)'}${d.pendingFingerprint ? ` · <span class="neg">new key ${h(d.pendingFingerprint)} waiting</span>` : ''}</span></span>
-    <span class="line-right">${d.pendingFingerprint ? `<button class="link" data-accept="${h(d.id)}">Accept new key</button> ` : ''}<button class="link" data-block="${h(d.id)}" data-on="${d.blocked ? '0' : '1'}">${d.blocked ? 'Unblock' : 'Block'}</button></span></div>`;
+      <span class="line-sub">${d.fingerprint ? `Key ${h(d.fingerprint)}` : 'Not signing yet (older version)'}${d.pendingFingerprint ? ` · <span class="neg">new key ${h(d.pendingFingerprint)} waiting</span>` : ''}</span>${offNote(d)}</span>
+    <span class="line-right dev-btns">${d.pendingFingerprint ? `<button class="link" data-accept="${h(d.id)}">Accept new key</button> ` : ''}<button class="link" data-block="${h(d.id)}" data-on="${d.blocked ? '0' : '1'}">${d.blocked ? 'Unblock' : 'Block'}</button>${hqNow.me ? ` ${offButton(d)}` : ''}</span></div>`;
 
   render(`${bar({ title: 'Stock locations and sync', back: '/admin/materials', right: helpButton('sync') })}
     <main>
@@ -264,7 +265,7 @@ export async function viewStockSync() {
         ${alerts.length ? `<div class="alerts">${alerts.map((a) => `<p class="error-text">${h(a.text)} <span class="hint">(${h(ago(a.at))})</span></p>`).join('')}</div>
           <button class="link" id="clearAlerts">Clear warnings</button>` : '<p class="hint"><strong>No warnings.</strong></p>'}
         ${others.length ? `<h3 style="margin:14px 0 4px">Devices in the folder</h3><div class="lines">${others.map(deviceRow).join('')}</div>
-          <p class="hint">Compare a key with the one shown on that device’s own Stock sync screen. Accept a new key only when you know the device was reset or replaced. Blocking ignores that device’s new records; records already in are kept.</p>` : ''}
+          <p class="hint">Compare a key with the one shown on that device’s own Stock sync screen. Accept a new key only when you know the device was reset or replaced. Blocking ignores that device’s new records; records already in are kept. ${hqNow.me ? '<strong>Deactivate</strong> locks GrandJob on that device when it next syncs. Nothing on it is erased, and you can reactivate it.' : 'To lock a lost device or a leaver’s device, use <strong>Deactivate</strong> here on an HQ device.'}</p>` : ''}
       </div>` : ''}
     </main>`);
 
@@ -278,6 +279,7 @@ export async function viewStockSync() {
     try { await runSync(); } catch { /* shown below */ }
     again();
   }));
+  wireOffButtons(again);
   $$('[data-block]').forEach((b) => b.addEventListener('click', async () => {
     if (!(await requireAdmin())) return;
     const on = b.dataset.on === '1';

@@ -312,6 +312,51 @@ with sync_playwright() as p:
     hq.goto(APP + '#/admin/sync')
     expect(hq.locator('#security')).to_contain_text('HQ devices are set up')
     print('HQ devices and dashboard OK')
+
+    # ---------- HQ deactivates the engineer's phone, then opens it again
+    assert hq.locator('[data-power]').count() == 1, 'no button for this device itself'
+    eng.goto(APP + '#/admin/sync')
+    if eng.locator('.pin-keys').count():
+        type_pin(eng, PIN)
+    expect(eng.locator('#security')).to_contain_text('on an HQ device')
+    assert eng.locator('[data-power]').count() == 0, 'engineers have no Deactivate button'
+    hq.screenshot(path=os.path.join(SHOTS, '59-security-deactivate.png'), full_page=True)
+    hq.goto(APP + '#/admin/hq')
+    hq.click('[data-power][data-to=off]')
+    expect(hq.locator('#modal')).to_contain_text('Nothing on it is erased')
+    hq.screenshot(path=os.path.join(SHOTS, '60-deactivate-ask.png'))
+    hq.click('#modal [data-a="1"]')
+    expect(hq.locator('#toast')).to_contain_text('will lock when it next syncs', timeout=10000)
+    expect(hq.locator('[data-off]')).to_contain_text('Not locked yet')
+    # the phone is in the middle of the customers screen when it syncs by itself
+    eng.goto(APP + '#/customers')
+    expect(eng.locator('#list')).to_contain_text('Tesco Blanchardstown')
+    eng.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(eng.locator('#deactivated')).to_contain_text('by HQ office', timeout=10000)
+    eng.screenshot(path=os.path.join(SHOTS, '61-deactivated.png'), full_page=True)
+    for path in ['#/', '#/settings', '#/help', '#/admin/backup', '#/job/' + job_id]:
+        eng.goto(APP + path)
+        eng.reload()
+        expect(eng.locator('#deactivated')).to_be_visible()
+        expect(eng.locator('body')).not_to_contain_text('Tesco')
+    eng.click('#lockCheck')
+    expect(eng.locator('#lockMsg')).to_contain_text('Still deactivated', timeout=10000)
+    hq.click('#refresh')
+    expect(hq.locator('[data-off]')).to_contain_text('Locked', timeout=10000)
+    expect(hq.locator('[data-off]')).not_to_contain_text('Not locked yet')
+    hq.screenshot(path=os.path.join(SHOTS, '62-dashboard-locked.png'), full_page=True)
+    hq.click('[data-power][data-to=on]')
+    hq.click('#modal [data-a="1"]')
+    expect(hq.locator('#toast')).to_contain_text('will open when it next syncs', timeout=10000)
+    eng.goto(APP + '#/customers')
+    eng.click('#lockCheck')
+    expect(eng.locator('#list')).to_contain_text('Tesco Blanchardstown', timeout=10000)
+    hq.goto(APP + '#/van')
+    sync_now(hq)
+    hq.goto(APP + '#/admin/hq')
+    expect(hq.locator('[data-power][data-to=off]')).to_be_visible()
+    assert hq.locator('[data-off]').count() == 0
+    print('deactivate and reactivate OK')
     b.close()
 
 if errors:
